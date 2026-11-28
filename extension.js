@@ -371,9 +371,13 @@ class TvTile extends St.Button {
     }
 
     vfunc_clicked(button) {
-        if (button === Clutter.BUTTON_SECONDARY)
+        if (button === Clutter.BUTTON_SECONDARY) {
             this.popupMenu();
-        else if (button === Clutter.BUTTON_MIDDLE && this.app.can_open_new_window())
+            return;
+        }
+        // Leave home for the app's black shell before the app shows up.
+        this.onLaunch?.();
+        if (button === Clutter.BUTTON_MIDDLE && this.app.can_open_new_window())
             this.app.open_new_window(-1);
         else if (this.window)
             Main.activateWindow(this.window);
@@ -419,8 +423,9 @@ class TvTile extends St.Button {
 const BLUR_EFFECT = 'tvmode-wallpaper-blur';
 
 class TvHome {
-    constructor(settings) {
+    constructor(settings, onLaunch) {
         this._settings = settings;
+        this._onLaunch = onLaunch;
         this._appSystem = Shell.AppSystem.get_default();
         this._favorites = AppFavorites.getAppFavorites();
         this._bgGroup = Main.layoutManager._backgroundGroup;
@@ -607,6 +612,7 @@ class TvHome {
         const row = {key, section, scrollView, items: []};
         for (const entry of entries) {
             const tile = entry.win ? new TvTile(entry.app, entry.win) : new TvTile(entry);
+            tile.onLaunch = this._onLaunch;
             if (entry.win)
                 entry.win.connectObject('unmanaged', () => this._invalidate(), tile);
             tile.connect('key-focus-in', () => {
@@ -732,13 +738,15 @@ class TvHome {
 
 /**
  * Bigger top bar with the clock at the right end and no Activities
- * (workspace indicator) button. While an app is on screen the top bar is
- * gone altogether (setHidden), and so is the space it keeps free, so apps
- * get the whole screen. Undone by restore().
+ * (workspace indicator) button. It keeps no band of the screen free for
+ * itself (no strut), so maximized apps always get the whole screen, even
+ * the ones that open maximized on their own. While an app is on screen the
+ * top bar is hidden (setHidden). Undone by restore().
  */
 class PanelTweaks {
     apply() {
         Main.panel.add_style_class_name('tvmode-panel');
+        this._trackPanelBox(false);
         this._sync();
         // The panel puts the clock back and re-shows its buttons on session
         // mode changes (e.g. lock screen).
@@ -762,25 +770,21 @@ class PanelTweaks {
         Main.panel._rightBox.add_child(clock);
     }
 
-    // Hiding the top bar alone would leave its strut (the band maximized
-    // windows keep clear of), so it is also untracked from the chrome, then
-    // tracked again with the same options GNOME's layout manager gives it.
-    setHidden(hidden) {
+    // Re-track the top bar's box as chrome with or without a strut; with
+    // one it's how GNOME's layout manager tracks it.
+    _trackPanelBox(affectsStruts) {
         const box = Main.layoutManager.panelBox;
-        if (hidden === !!this._hidden)
-            return;
-        this._hidden = hidden;
-        if (hidden) {
-            Main.layoutManager.untrackChrome(box);
-            box.hide();
-        } else {
-            box.show();
-            Main.layoutManager.trackChrome(box, {affectsStruts: true, trackFullscreen: true});
-        }
+        Main.layoutManager.untrackChrome(box);
+        Main.layoutManager.trackChrome(box, {affectsStruts, trackFullscreen: true});
+    }
+
+    setHidden(hidden) {
+        Main.layoutManager.panelBox.visible = !hidden;
     }
 
     restore() {
         this.setHidden(false);
+        this._trackPanelBox(true);
         Main.sessionMode.disconnect(this._sessionId);
         Main.panel.remove_style_class_name('tvmode-panel');
         Main.panel.statusArea.activities?.container.show();
@@ -1062,6 +1066,9 @@ class TvIntro {
 /**
  * Every app window gets its own "shell": a black backdrop over its whole
  * monitor, stacked right below the window, so the app is all you see.
+ * Launching an app from home shows a black shell right away (startLaunch),
+ * and new windows stay invisible until they are at their final size, so
+ * the app appears already maximized instead of jumping into place.
  * The window itself is made as big as it can be: maximized when it can be,
  * otherwise grown up to its maximum size and centered on the backdrop (a
  * 200x200 window stays 200x200, in the middle of a black screen).
@@ -1070,8 +1077,15 @@ class TvIntro {
  * Windows that make themselves fullscreen (games, videos) are left alone.
  * Undone by destroy(): backdrops go and maximized windows are restored.
  */
+const LAUNCH_TIMEOUT = 20; // seconds of black screen for an app that never shows up
+const REVEAL_TIMEOUT = 1500; // ms: show a new window anyway if it never settles
+
 class WindowShells {
-    constructor() {
+    constructor(onChange) {
+        this._onChange = onChange; // launch ended, or a window got revealed
+        this._launch = null; // black shell shown while an app starts
+        this._launchTimeoutId = 0;
+        this._pending = new Map(); // new MetaWindow -> reveal timeout id
         this._shells = new Map(); // MetaWindow -> {backdrop, fitId}
         this._maximized = new Set(); // windows we maximized
         this._grabbed = null; // window being moved/resized by the user
@@ -1102,6 +1116,70 @@ class WindowShells {
         });
     }
 
+    get launching() {
+        return this._launch !== null;
+    }
+
+    // Black over the primary monitor (where home is), right above the
+    // wallpaper and home and below every window, until the app shows up.
+    startLaunch() {
+        if (!this._launch) {
+            this._launch = new St.Widget({style_class: 'tvmode-window-shell', reactive: true});
+            global.window_group.insert_child_above(this._launch, Main.layoutManager._backgroundGroup);
+            const monitor = Main.layoutManager.primaryMonitor;
+            this._launch.set_position(monitor.x, monitor.y);
+            this._launch.set_size(monitor.width, monitor.height);
+        }
+        if (this._launchTimeoutId)
+            GLib.source_remove(this._launchTimeoutId);
+        this._launchTimeoutId = GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT, LAUNCH_TIMEOUT, () => {
+            this._launchTimeoutId = 0;
+            this.endLaunch();
+            this._onChange();
+            return GLib.SOURCE_REMOVE;
+        });
+    }
+
+    endLaunch() {
+        if (this._launchTimeoutId)
+            GLib.source_remove(this._launchTimeoutId);
+        this._launchTimeoutId = 0;
+        this._launch?.destroy();
+        this._launch = null;
+    }
+
+    // A new app window: keep it invisible until fitted (see _settled).
+    hideUntilFitted(win) {
+        const actor = win.get_compositor_private();
+        if (!actor || !isAppWindow(win) || this._pending.has(win))
+            return;
+        actor.opacity = 0;
+        this._pending.set(win, GLib.timeout_add(GLib.PRIORITY_DEFAULT, REVEAL_TIMEOUT, () => {
+            this._pending.set(win, 0);
+            this._reveal(win);
+            return GLib.SOURCE_REMOVE;
+        }));
+        win.connectObject('unmanaged', () => this._reveal(win), this._pending);
+    }
+
+    isPending(win) {
+        return this._pending.has(win);
+    }
+
+    _reveal(win) {
+        if (!this._pending.has(win))
+            return;
+        const id = this._pending.get(win);
+        if (id)
+            GLib.source_remove(id);
+        this._pending.delete(win);
+        win.disconnectObject(this._pending);
+        const actor = win.get_compositor_private();
+        if (actor)
+            actor.opacity = 255;
+        this._onChange();
+    }
+
     // Give a (shown) app window its shell and its size. Safe to call again.
     track(win) {
         const actor = win.get_compositor_private();
@@ -1109,7 +1187,12 @@ class WindowShells {
             return;
         if (!this._shells.has(win))
             this._addShell(win, actor);
-        this._fit(win);
+        this._fitAndReveal(win);
+    }
+
+    _fitAndReveal(win) {
+        if (this._fit(win))
+            this._reveal(win);
     }
 
     _addShell(win, actor) {
@@ -1159,6 +1242,8 @@ class WindowShells {
     }
 
     _restack() {
+        if (this._launch)
+            global.window_group.set_child_above_sibling(this._launch, Main.layoutManager._backgroundGroup);
         for (const [win, {backdrop}] of this._shells) {
             const actor = win.get_compositor_private();
             if (actor && actor.get_parent() === backdrop.get_parent())
@@ -1174,27 +1259,31 @@ class WindowShells {
             return;
         shell.fitId = GLib.idle_add(GLib.PRIORITY_DEFAULT, () => {
             shell.fitId = 0;
-            this._fit(win);
+            this._fitAndReveal(win);
             return GLib.SOURCE_REMOVE;
         });
     }
 
+    // Returns true once the window is at its final size and place.
     _fit(win) {
-        if (!this._shells.has(win) || win.minimized || win.is_fullscreen() ||
-            win === this._grabbed)
-            return;
+        if (!this._shells.has(win) || win.minimized || win === this._grabbed)
+            return false;
+        if (win.is_fullscreen())
+            return true;
+
+        const area = win.get_work_area_current_monitor();
+        let frame = win.get_frame_rect();
 
         if (win.can_maximize()) {
             if (win.get_maximized() !== Meta.MaximizeFlags.BOTH) {
                 win.maximize(Meta.MaximizeFlags.BOTH);
                 this._maximized.add(win);
+                return false; // settles on the size-changed that follows
             }
-            return;
+            return frame.width === area.width && frame.height === area.height;
         }
 
         // Can't be maximized: as big as it allows, centered on the work area.
-        const area = win.get_work_area_current_monitor();
-        let frame = win.get_frame_rect();
         if (win.resizeable && (frame.width < area.width || frame.height < area.height)) {
             // Mutter keeps it within the app's max size; the size-changed
             // that follows centers it.
@@ -1203,19 +1292,25 @@ class WindowShells {
             if (!this._shells.get(win).grown) {
                 this._shells.get(win).grown = true;
                 win.move_resize_frame(true, area.x, area.y, width, height);
-                frame = win.get_frame_rect();
+                return false; // settles on the size-changed that follows
             }
         }
         const x = area.x + Math.max(0, Math.round((area.width - frame.width) / 2));
         const y = area.y + Math.max(0, Math.round((area.height - frame.height) / 2));
-        if (frame.x !== x || frame.y !== y)
-            win.move_frame(true, x, y);
+        if (frame.x === x && frame.y === y)
+            return true;
+        win.move_frame(true, x, y);
+        return false;
     }
 
     destroy() {
         for (const [obj, id] of this._signals)
             obj.disconnect(id);
         this._signals = [];
+        this._onChange = () => {};
+        this.endLaunch();
+        for (const win of [...this._pending.keys()])
+            this._reveal(win);
         for (const win of [...this._shells.keys()]) {
             if (this._maximized.has(win) && win.get_maximized())
                 win.unmaximize(Meta.MaximizeFlags.BOTH);
@@ -1244,8 +1339,11 @@ class TvMode {
         this._overview.apply();
         this._animations.apply();
         this._windowButtons.apply();
-        this._home = new TvHome(this._settings);
-        this._shells = new WindowShells();
+        this._shells = new WindowShells(() => this._queueSync());
+        this._home = new TvHome(this._settings, () => {
+            this._shells.startLaunch();
+            this._queueSync();
+        });
 
         // Windows that were already open, then every new one.
         for (const actor of global.get_window_actors())
@@ -1346,6 +1444,8 @@ class TvMode {
         const actor = win.get_compositor_private();
         if (!actor)
             return; // The focus handler catches it later.
+        this._shells.hideUntilFitted(win);
+        this._queueSync();
         const id = actor.connect('first-frame', () => {
             actor.disconnect(id);
             this._trackWhenShown(win);
@@ -1387,7 +1487,11 @@ class TvMode {
                 this._panel.setHidden(false);
                 return GLib.SOURCE_REMOVE;
             }
-            const appShown = this._visibleWindows().length > 0;
+            const windows = this._visibleWindows();
+            // The launch shell gives way once a window is shown at its size.
+            if (windows.some(w => !this._shells.isPending(w)))
+                this._shells.endLaunch();
+            const appShown = windows.length > 0 || this._shells.launching;
             this._panel.setHidden(appShown);
             if (!appShown && !this._home.hasFocus())
                 this._home.focusDefault();
@@ -1400,6 +1504,7 @@ class TvMode {
     // Minimize the visible windows and put the keyboard on the tile of the
     // one that was in front.
     _goHome() {
+        this._shells.endLaunch();
         const front = global.display.focus_window;
         for (const win of this._visibleWindows())
             win.minimize();
@@ -1425,6 +1530,15 @@ class TvMode {
             return Clutter.EVENT_PROPAGATE;
 
         const symbol = event.get_key_symbol();
+        // An app is starting (black shell, home hidden): Back cancels it,
+        // other keys must not move the focus around the hidden home.
+        if (this._shells.launching) {
+            if (BACK_KEYS.includes(symbol)) {
+                this._shells.endLaunch();
+                this._queueSync();
+            }
+            return Clutter.EVENT_STOP;
+        }
         if (BACK_KEYS.includes(symbol)) {
             this._resume();
             return Clutter.EVENT_STOP;
