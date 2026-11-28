@@ -1,0 +1,13 @@
+{
+  "name": "TV Mode",
+  "description": "Make Gnome usable in TV screens and by controller",
+  "uuid": "tvmode@nainemom.github.io",
+  "session-modes": [
+    "user",
+    "unlock-dialog"
+  ],
+  "shell-version": [
+    "48"
+  ],
+  "settings-schema": "org.gnome.shell.extensions.tvmode"
+}

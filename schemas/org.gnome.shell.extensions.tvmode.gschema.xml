@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<schemalist>
+  <schema id="org.gnome.shell.extensions.tvmode" path="/org/gnome/shell/extensions/tvmode/">
+    <key name="active" type="b">
+      <default>true</default>
+      <summary>TV mode on (internal)</summary>
+      <description>Whether TV mode is on. Remembers the quick settings toggle across logins, so TV mode stays off after you turn it off until you turn it on again.</description>
+    </key>
+    <key name="intro-text" type="s">
+      <default>'TV Mode'</default>
+      <summary>Intro text</summary>
+      <description>Text shown under the TV logo on the black intro screen when TV mode starts.</description>
+    </key>
+    <key name="wallpaper-blur" type="i">
+      <range min="0" max="100"/>
+      <default>30</default>
+      <summary>Wallpaper blur</summary>
+      <description>How much the wallpaper behind the home screen is blurred, in pixels. 0 turns blurring off.</description>
+    </key>
+    <key name="shortcut-back" type="as">
+      <default><![CDATA[['<Shift>Delete']]]></default>
+      <summary>Back</summary>
+      <description>Closes the open menu or popup, goes back to the last app from home, or acts as Escape in apps.</description>
+    </key>
+    <key name="shortcut-close" type="as">
+      <default><![CDATA[['Home']]]></default>
+      <summary>Close app</summary>
+      <description>Closes the current app window.</description>
+    </key>
+    <key name="shortcut-home" type="as">
+      <default><![CDATA[['<Shift>Insert']]]></default>
+      <summary>Home</summary>
+      <description>Minimizes the open apps and shows the home screen.</description>
+    </key>
+    <key name="shortcut-exit" type="as">
+      <default><![CDATA[['<Shift>Home']]]></default>
+      <summary>Exit TV mode</summary>
+      <description>Turns TV mode off.</description>
+    </key>
+    <key name="saved-button-layout" type="as">
+      <default>[]</default>
+      <summary>Saved window button layout (internal)</summary>
+      <description>The org.gnome.desktop.wm.preferences button-layout value from before TV mode hid the window buttons, restored when TV mode stops. Empty when nothing is saved.</description>
+    </key>
+  </schema>
+</schemalist>
