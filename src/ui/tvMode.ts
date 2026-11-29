@@ -103,6 +103,9 @@ export class TvMode {
             global.workspace_manager.connect('active-workspace-changed', queueSync),
         );
 
+        // Popups, notifications and menus can take the keyboard focus and
+        // leave it nowhere when they close: check again whenever it moves.
+        this._signals.add(global.stage, global.stage.connect('notify::key-focus', queueSync));
         this._signals.add(
             global.stage,
             global.stage.connect('captured-event', (_s, event) => this._onCapturedEvent(event)),
@@ -220,7 +223,10 @@ export class TvMode {
             if (windows.some(w => !running.shells.isPending(w))) running.shells.endLaunch();
             const appShown = windows.length > 0 || running.shells.launching;
             this._panel.setHidden(appShown);
-            if (!appShown && !running.home.hasFocus()) running.home.focusDefault();
+            // Don't pull the focus out of a menu or popup that holds a grab;
+            // when it closes, the focus moves and this runs again.
+            if (!appShown && global.stage.get_grab_actor() === null && !running.home.hasFocus())
+                running.home.focusDefault();
             return GLib.SOURCE_REMOVE;
         });
     }
@@ -248,14 +254,28 @@ export class TvMode {
         if (win) Main.activateWindow(win);
     }
 
+    /** True when home is showing but the keyboard focus is on nothing. */
+    private _focusLost(running: Running): boolean {
+        const focus = global.stage.key_focus;
+        if (focus !== null && focus !== global.stage) return false;
+        return this._visibleWindows().length === 0 && !running.shells.launching;
+    }
+
     private _onCapturedEvent(event: Clutter.Event): boolean {
         const running = this._running;
         if (!running || event.type() !== Clutter.EventType.KEY_PRESS) return Clutter.EVENT_PROPAGATE;
         // Menus and the lock screen hold a grab: leave them alone.
-        if (global.stage.get_grab_actor() !== null || !running.home.hasFocus())
-            return Clutter.EVENT_PROPAGATE;
+        if (global.stage.get_grab_actor() !== null) return Clutter.EVENT_PROPAGATE;
 
         const symbol = event.get_key_symbol();
+        if (!running.home.hasFocus()) {
+            // Something (a notification, a popup) took the focus and left it
+            // nowhere. With home showing, this key wakes it back up.
+            if (!this._focusLost(running)) return Clutter.EVENT_PROPAGATE;
+            running.home.focusDefault();
+            if (BACK_KEYS.includes(symbol)) this._resume();
+            return Clutter.EVENT_STOP;
+        }
         // An app is starting (black shell, home hidden): Back cancels it,
         // other keys must not move the focus around the hidden home.
         if (running.shells.launching) {
