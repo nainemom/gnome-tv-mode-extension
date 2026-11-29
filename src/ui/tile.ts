@@ -337,7 +337,7 @@ export class TvTile extends St.Button {
         this.onLaunch?.();
         if (button === Clutter.BUTTON_MIDDLE && this.app.can_open_new_window()) this.app.open_new_window(-1);
         else if (this.window) Main.activateWindow(this.window);
-        else launchApp(this.app);
+        else void launchApp(this.app);
     }
 
     popupMenu(focusItem = true): void {

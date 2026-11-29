@@ -85,6 +85,7 @@ The extension is written in TypeScript under [src/](src/) and compiled into `dis
 | `npm run dev`              | Run a nested GNOME Shell with the extension. `r` rebuilds and reloads, `q` quits. `NESTED_SIZE=1920x1080` sets the window size. |
 | `npm run check`            | Type check, lint and unit tests                                 |
 | `npm run test:integration` | Run the extension in real GNOME Shell 46–51, in containers (Docker, or `CONTAINER=podman`) |
+| `npm run test:shexli`      | Check the built extension with [shexli](https://pypi.org/project/shexli/), the extensions.gnome.org review linter (needs Python 3) |
 | `npm run package`          | Build the zip for extensions.gnome.org into `build/`            |
 | `npm run format`           | Format the code with Biome                                      |
 

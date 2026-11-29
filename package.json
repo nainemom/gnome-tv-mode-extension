@@ -12,6 +12,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:integration": "npm run -s build && bash tests/integration/run.sh",
+    "test:shexli": "npm run -s build && bash tests/shexli/run.sh",
     "check": "npm run -s typecheck && npm run -s lint && npm run -s test",
     "package": "npm run -s build && gnome-extensions pack --force --out-dir=build --extra-source=ui --extra-source=lib dist",
     "extension:install": "npm run -s package && bash scripts/install.sh",

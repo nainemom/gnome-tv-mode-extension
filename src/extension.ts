@@ -45,14 +45,14 @@ class TvModeToggle extends QuickMenuToggle {
     /** Read-only list of the current shortcuts. */
     private readonly _shortcutLabels = new Map<ShortcutKey, St.Label>();
 
-    constructor(extension: Extension) {
+    constructor(extension: Extension, settings: Gio.Settings) {
         super({
             title: _('TV Mode'),
             iconName: 'video-display-symbolic',
             toggleMode: true,
         });
 
-        this._settings = extension.getSettings();
+        this._settings = settings;
         this.menu.setHeader('video-display-symbolic', _('TV Mode'), _('Remote shortcuts'));
 
         const shortcuts = new PopupMenu.PopupMenuSection();
@@ -100,13 +100,13 @@ class TvModeIndicator extends SystemIndicator {
 
     readonly toggle: TvModeToggle;
 
-    constructor(extension: Extension) {
+    constructor(extension: Extension, settings: Gio.Settings) {
         super();
 
         const indicator = this._addIndicator();
         indicator.icon_name = 'video-display-symbolic';
 
-        this.toggle = new TvModeToggle(extension);
+        this.toggle = new TvModeToggle(extension, settings);
         this.toggle.bind_property('checked', indicator, 'visible', GObject.BindingFlags.SYNC_CREATE);
         this.quickSettingsItems.push(this.toggle);
     }
@@ -117,17 +117,18 @@ export default class TvModeExtension extends Extension {
     private _settings: Gio.Settings | null = null;
     private _tvMode: TvMode | null = null;
     private _bootIntro: TvIntro | null = null;
+    private _checkedId = 0;
     private _startupIds: number[] = [];
     private _restoreOverview = false;
 
     override enable(): void {
         const settings = this.getSettings();
-        const indicator = new TvModeIndicator(this);
+        const indicator = new TvModeIndicator(this, settings);
         this._settings = settings;
         this._indicator = indicator;
         Main.panel.statusArea.quickSettings?.addExternalIndicator(indicator);
 
-        indicator.toggle.connect('notify::checked', () => {
+        this._checkedId = indicator.toggle.connect('notify::checked', () => {
             // Remember the on/off state across logins. Turning the toggle
             // off keeps TV mode off until it is turned on again; a fresh
             // install starts on (schema default).
@@ -183,14 +184,23 @@ export default class TvModeExtension extends Extension {
     }
 
     override disable(): void {
+        // metadata.json lists the 'unlock-dialog' session mode, so GNOME keeps
+        // the extension enabled while the screen is locked and disable() is not
+        // called on lock. That keeps the apps at their TV size and home in place:
+        // unlocking goes straight back to the TV screen instead of tearing TV mode
+        // down on lock (windows restored, top bar back, intro replayed). On the
+        // lock screen itself TV mode stays out of the way: shortcuts are off and
+        // the top bar is shown (ui/tvMode.ts).
         this._endStartup();
         this._bootIntro?.destroy();
         this._bootIntro = null;
         this._stopTvMode();
         if (this._indicator) {
+            this._indicator.toggle.disconnect(this._checkedId);
             for (const item of this._indicator.quickSettingsItems) item.destroy();
             this._indicator.destroy();
         }
+        this._checkedId = 0;
         this._indicator = null;
         this._settings = null;
     }

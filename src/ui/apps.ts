@@ -52,22 +52,42 @@ function isChromiumDir(dir: string): boolean {
     );
 }
 
-function isElectronProgram(program: string, followScripts = true): boolean {
+/** A program that sits next to Chromium's files (an Electron binary). */
+function isElectronBinary(program: string): boolean {
+    const path = resolveProgram(program);
+    return (
+        !!path && GLib.file_test(path, GLib.FileTest.IS_REGULAR) && isChromiumDir(GLib.path_get_dirname(path))
+    );
+}
+
+/** The file's contents, read without blocking the shell. */
+function loadContents(file: Gio.File): Promise<Uint8Array> {
+    return new Promise((resolve, reject) => {
+        file.load_contents_async(null, (_source, result) => {
+            try {
+                resolve(file.load_contents_finish(result)[1]);
+            } catch (e) {
+                reject(e);
+            }
+        });
+    });
+}
+
+async function isElectronProgram(program: string): Promise<boolean> {
     const path = resolveProgram(program);
     if (!path || !GLib.file_test(path, GLib.FileTest.IS_REGULAR)) return false;
     if (isChromiumDir(GLib.path_get_dirname(path))) return true;
-    if (!followScripts) return false;
 
     // A launcher script (like /usr/bin/code): check the paths it mentions.
     try {
         const file = Gio.File.new_for_path(path);
         if (file.query_info('standard::size', Gio.FileQueryInfoFlags.NONE, null).get_size() > MAX_SCRIPT_SIZE)
             return false;
-        const [, bytes] = file.load_contents(null);
+        const bytes = await loadContents(file);
         return scriptPaths(new TextDecoder().decode(bytes)).some(candidate =>
             GLib.file_test(candidate, GLib.FileTest.IS_DIR)
                 ? isChromiumDir(candidate)
-                : isElectronProgram(candidate, false),
+                : isElectronBinary(candidate),
         );
     } catch {
         return false;
@@ -78,7 +98,7 @@ function isElectronProgram(program: string, followScripts = true): boolean {
  * Start an app (or bring it up when already running). Electron apps that
  * aren't running yet are started with their title bar turned off.
  */
-export function launchApp(app: Shell.App): void {
+export async function launchApp(app: Shell.App): Promise<void> {
     const info = app.get_app_info();
     try {
         const filename = info?.get_filename();
@@ -86,7 +106,7 @@ export function launchApp(app: Shell.App): void {
             const exec = info.get_string('Exec') ?? '';
             const found = findExecProgram(exec);
             const id = app.get_id();
-            if (found && !electronApps.has(id)) electronApps.set(id, isElectronProgram(found.program));
+            if (found && !electronApps.has(id)) electronApps.set(id, await isElectronProgram(found.program));
             if (found && electronApps.get(id)) {
                 const keyfile = new GLib.KeyFile();
                 keyfile.load_from_file(filename, GLib.KeyFileFlags.NONE);
