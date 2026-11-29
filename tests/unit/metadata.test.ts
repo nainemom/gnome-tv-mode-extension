@@ -22,3 +22,11 @@ describe('supported GNOME versions', () => {
         expect(metadata).toMatchObject({'shell-version': testedVersions});
     });
 });
+
+describe('metadata.json', () => {
+    // extensions.gnome.org refuses uploads without it.
+    it('links to the project page', () => {
+        const metadata = JSON.parse(read('metadata.json')) as {url?: unknown};
+        expect(metadata.url).toMatch(/^https:\/\//);
+    });
+});
