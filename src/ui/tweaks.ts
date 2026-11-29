@@ -6,6 +6,8 @@ import type Clutter from 'gi://Clutter';
 import Gio from 'gi://Gio';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
+import {withoutAccelerators} from '../lib/accelerator.js';
+
 /**
  * Bigger top bar with the clock at the right end and no Activities
  * (workspace indicator) button. It keeps no band of the screen free for
@@ -176,5 +178,79 @@ export class WindowButtonsHider {
         if (saved !== undefined) this._wmPrefs.set_string('button-layout', saved);
         else this._wmPrefs.reset('button-layout');
         this._settings.set_strv('saved-button-layout', []);
+    }
+}
+
+/**
+ * Frees the keys of TV mode's shortcuts: GNOME binds some of them itself
+ * (Super+Home switches to workspace 1, Shift+Super+Home moves the window
+ * there), and while a key is bound TV mode can't grab it. While TV mode is
+ * on, those accelerators are taken out of GNOME's keybindings.
+ *
+ * Like the button layout, the original bindings are saved in the
+ * extension's settings, so they come back even after a crash.
+ */
+const KEYBINDING_SCHEMAS = [
+    'org.gnome.desktop.wm.keybindings',
+    'org.gnome.shell.keybindings',
+    'org.gnome.mutter.keybindings',
+    'org.gnome.mutter.wayland.keybindings',
+];
+
+type SavedBindings = Record<string, Record<string, string[]>>;
+
+export class KeybindingFreer {
+    private readonly _settings: Gio.Settings;
+
+    constructor(settings: Gio.Settings) {
+        this._settings = settings;
+    }
+
+    /** Frees `accelerators`, giving back whatever an earlier apply() took. */
+    apply(accelerators: readonly string[]): void {
+        this.restore();
+        const source = Gio.SettingsSchemaSource.get_default();
+        const saved: SavedBindings = {};
+        for (const id of KEYBINDING_SCHEMAS) {
+            const schema = source?.lookup(id, true);
+            if (!schema) continue;
+            const gsettings = new Gio.Settings({settings_schema: schema});
+            const bindings: Record<string, string[]> = {};
+            for (const key of schema.list_keys()) {
+                if (schema.get_key(key).get_value_type().dup_string() === 'as')
+                    bindings[key] = gsettings.get_strv(key);
+            }
+            const changed = withoutAccelerators(bindings, accelerators);
+            if (Object.keys(changed).length === 0) continue;
+            const savedKeys: Record<string, string[]> = {};
+            for (const [key, left] of Object.entries(changed)) {
+                savedKeys[key] = bindings[key] ?? [];
+                gsettings.set_strv(key, left);
+            }
+            saved[id] = savedKeys;
+        }
+        if (Object.keys(saved).length > 0)
+            this._settings.set_string('saved-keybindings', JSON.stringify(saved));
+    }
+
+    restore(): void {
+        const json = this._settings.get_string('saved-keybindings');
+        if (!json) return;
+        let saved: SavedBindings = {};
+        try {
+            saved = JSON.parse(json) as SavedBindings;
+        } catch (e) {
+            console.warn(`[tvmode] bad saved-keybindings: ${e}`);
+        }
+        const source = Gio.SettingsSchemaSource.get_default();
+        for (const [id, keys] of Object.entries(saved)) {
+            const schema = source?.lookup(id, true);
+            if (!schema) continue;
+            const gsettings = new Gio.Settings({settings_schema: schema});
+            for (const [key, accels] of Object.entries(keys)) {
+                if (schema.has_key(key)) gsettings.set_strv(key, accels);
+            }
+        }
+        this._settings.set_string('saved-keybindings', '');
     }
 }

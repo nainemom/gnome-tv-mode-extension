@@ -60,14 +60,3 @@ export const DesktopAppInfo: typeof GioUnix.DesktopAppInfo =
  * PRIMARY/MIDDLE/SECONDARY since; the numbers are the same.
  */
 export const ALL_MOUSE_BUTTONS = (1 | 2 | 4) as St.ButtonMask;
-
-/**
- * Clutter.get_default_backend() is gone in GNOME 51 (the typings still
- * list it); the stage's context has the backend there.
- */
-const legacyClutter = Clutter as unknown as {get_default_backend?: () => Clutter.Backend};
-
-export function defaultSeat(): Clutter.Seat {
-    const backend = legacyClutter.get_default_backend?.() ?? global.stage.context.get_backend();
-    return backend.get_default_seat();
-}

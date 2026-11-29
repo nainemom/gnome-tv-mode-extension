@@ -10,8 +10,7 @@
  *    wallpaper and below all windows. You see it whenever no window covers
  *    it (all closed or minimized), just like desktop icons (ui/home.ts).
  *  - Remote-style shortcuts, editable in the extension's settings:
- *    Back (Shift+Delete), Close app (Home), Home (Shift+Insert) and
- *    Exit TV mode (Shift+Home).
+ *    Hide app (the remote's Home button) and Close app (its Menu button).
  *  - No overview: the Activities button, Super key, hot corner and
  *    gestures are all turned off. There is only home and the app in front.
  *
@@ -33,10 +32,8 @@ import {type ShortcutKey, TvMode} from './ui/tvMode.js';
 
 // Shortcuts listed in the quick settings menu, in the same order as prefs.
 const MENU_SHORTCUTS: ReadonlyArray<readonly [ShortcutKey, string]> = [
-    ['shortcut-back', 'Back'],
+    ['shortcut-home', 'Hide app'],
     ['shortcut-close', 'Close app'],
-    ['shortcut-home', 'Home'],
-    ['shortcut-exit', 'Exit TV mode'],
 ];
 
 class TvModeToggle extends QuickMenuToggle {
@@ -132,8 +129,8 @@ export default class TvModeExtension extends Extension {
 
         indicator.toggle.connect('notify::checked', () => {
             // Remember the on/off state across logins. Turning the toggle
-            // (or the exit shortcut) off keeps TV mode off until it is
-            // turned on again; a fresh install starts on (schema default).
+            // off keeps TV mode off until it is turned on again; a fresh
+            // install starts on (schema default).
             settings.set_boolean('active', indicator.toggle.checked);
             this._sync();
         });
@@ -201,9 +198,7 @@ export default class TvModeExtension extends Extension {
     private _sync(): void {
         const checked = this._indicator?.toggle.checked ?? false;
         if (checked && !this._tvMode && this._settings) {
-            this._tvMode = new TvMode(this._settings, () => {
-                if (this._indicator) this._indicator.toggle.checked = false;
-            });
+            this._tvMode = new TvMode(this._settings);
             // The login intro is already up: don't show a second one.
             this._tvMode.start(!this._bootIntro);
         } else if (!checked) {

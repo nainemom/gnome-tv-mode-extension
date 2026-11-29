@@ -21,14 +21,8 @@ interface Shortcut {
 }
 
 const SHORTCUTS: readonly Shortcut[] = [
-    {
-        key: 'shortcut-back',
-        title: 'Back',
-        subtitle: 'Close menus and popups, back to the last app from home, Escape in apps',
-    },
+    {key: 'shortcut-home', title: 'Hide app', subtitle: 'Hide the open apps and show the home screen'},
     {key: 'shortcut-close', title: 'Close app', subtitle: 'Close the current app window'},
-    {key: 'shortcut-home', title: 'Home', subtitle: 'Minimize the open apps and show the home screen'},
-    {key: 'shortcut-exit', title: 'Exit TV mode', subtitle: 'Turn TV mode off'},
 ];
 
 /** A row showing one shortcut, with buttons to change or reset it. */

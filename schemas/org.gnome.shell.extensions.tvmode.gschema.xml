@@ -17,25 +17,15 @@
       <summary>Wallpaper blur</summary>
       <description>How much the wallpaper behind the home screen is blurred, in pixels. 0 turns blurring off.</description>
     </key>
-    <key name="shortcut-back" type="as">
-      <default><![CDATA[['<Shift>Delete']]]></default>
-      <summary>Back</summary>
-      <description>Closes the open menu or popup, goes back to the last app from home, or acts as Escape in apps.</description>
-    </key>
     <key name="shortcut-close" type="as">
-      <default><![CDATA[['Home']]]></default>
+      <default><![CDATA[['Menu', 'XF86MenuKB']]]></default>
       <summary>Close app</summary>
-      <description>Closes the current app window.</description>
+      <description>Closes the current app window. The default is a remote's Menu button (sent as Menu or XF86MenuKB).</description>
     </key>
     <key name="shortcut-home" type="as">
-      <default><![CDATA[['<Shift>Insert']]]></default>
-      <summary>Home</summary>
-      <description>Minimizes the open apps and shows the home screen.</description>
-    </key>
-    <key name="shortcut-exit" type="as">
-      <default><![CDATA[['<Shift>Home']]]></default>
-      <summary>Exit TV mode</summary>
-      <description>Turns TV mode off.</description>
+      <default><![CDATA[['XF86HomePage']]]></default>
+      <summary>Hide app</summary>
+      <description>Hides (minimizes) the open apps and shows the home screen. The default is a remote's Home button.</description>
     </key>
     <key name="hidden-apps" type="as">
       <default>[]</default>
@@ -46,6 +36,11 @@
       <default>[]</default>
       <summary>Saved window button layout (internal)</summary>
       <description>The org.gnome.desktop.wm.preferences button-layout value from before TV mode hid the window buttons, restored when TV mode stops. Empty when nothing is saved.</description>
+    </key>
+    <key name="saved-keybindings" type="s">
+      <default>''</default>
+      <summary>Saved GNOME keybindings (internal)</summary>
+      <description>JSON of the GNOME keybindings TV mode changed to free its shortcuts' keys, as {"schema": {"key": [accelerators]}}, restored when TV mode stops. Empty when nothing is saved.</description>
     </key>
   </schema>
 </schemalist>

@@ -10,11 +10,16 @@ import Shell from 'gi://Shell';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
 import {isAppWindow} from './apps.js';
-import {defaultSeat} from './compat.js';
 import {TvHome} from './home.js';
 import {TvIntro} from './intro.js';
 import {SignalTracker} from './signals.js';
-import {OverviewBlocker, PanelTweaks, WindowAnimationBlocker, WindowButtonsHider} from './tweaks.js';
+import {
+    KeybindingFreer,
+    OverviewBlocker,
+    PanelTweaks,
+    WindowAnimationBlocker,
+    WindowButtonsHider,
+} from './tweaks.js';
 import {WindowShells} from './windowShells.js';
 
 // Shortcuts work in normal mode and while a menu is open,
@@ -24,7 +29,7 @@ const KEY_MODES = Shell.ActionMode.NORMAL | Shell.ActionMode.POPUP;
 const BACK_KEYS: readonly number[] = [Clutter.KEY_Escape, Clutter.KEY_BackSpace];
 
 /** The setting keys of the remote shortcuts. */
-export type ShortcutKey = 'shortcut-back' | 'shortcut-close' | 'shortcut-home' | 'shortcut-exit';
+export type ShortcutKey = 'shortcut-close' | 'shortcut-home';
 
 /** A window with activate() shadowed on the instance while parked. */
 type ActivatableWindow = {activate?: (time: number) => void};
@@ -33,29 +38,30 @@ type ActivatableWindow = {activate?: (time: number) => void};
 interface Running {
     readonly home: TvHome;
     readonly shells: WindowShells;
-    readonly keyboard: Clutter.VirtualInputDevice;
 }
 
 export class TvMode {
     private readonly _settings: Gio.Settings;
-    private readonly _onExitRequest: () => void;
     private readonly _panel = new PanelTweaks();
     private readonly _overview = new OverviewBlocker();
     private readonly _animations = new WindowAnimationBlocker();
     private readonly _windowButtons: WindowButtonsHider;
+    private readonly _keybindings: KeybindingFreer;
     /** Accelerator action -> handler. */
     private readonly _actions = new Map<number, () => void>();
     private readonly _signals = new SignalTracker();
     private _running: Running | null = null;
     private _intro: TvIntro | null = null;
     private _syncId = 0;
+    /** Timeout retrying the shortcuts that couldn't be grabbed yet. */
+    private _regrabId = 0;
     /** Windows hidden by hand on going home (Mutter won't minimize them) -> unmanaged handler id. */
     private readonly _parked = new Map<Meta.Window, number>();
 
-    constructor(settings: Gio.Settings, onExitRequest: () => void) {
+    constructor(settings: Gio.Settings) {
         this._settings = settings;
-        this._onExitRequest = onExitRequest;
         this._windowButtons = new WindowButtonsHider(settings);
+        this._keybindings = new KeybindingFreer(settings);
     }
 
     start(showIntro = true): void {
@@ -68,10 +74,7 @@ export class TvMode {
             shells.startLaunch();
             this._queueSync();
         });
-        // Back works by sending Escape, which closes shell menus and popups,
-        // leaves home, and means "back" to most apps.
-        const keyboard = defaultSeat().create_virtual_device(Clutter.InputDeviceType.KEYBOARD_DEVICE);
-        this._running = {home, shells, keyboard};
+        this._running = {home, shells};
 
         // Windows that were already open, then every new one.
         for (const actor of global.get_window_actors()) {
@@ -179,6 +182,7 @@ export class TvMode {
         }
         this._signals.disconnectAll();
         this._ungrabShortcuts();
+        this._keybindings.restore();
 
         running?.home.destroy();
         this._panel.restore();
@@ -409,41 +413,49 @@ export class TvMode {
     private _grabShortcuts(): void {
         this._ungrabShortcuts();
         const shortcuts: Record<ShortcutKey, () => void> = {
-            'shortcut-back': () => this._back(),
             'shortcut-close': () => this._closeCurrentWindow(),
             'shortcut-home': () => this._goHome(),
-            'shortcut-exit': () => this._onExitRequest(),
         };
+        this._keybindings.apply(Object.keys(shortcuts).flatMap(key => this._settings.get_strv(key)));
+        let pending: Array<readonly [string, () => void]> = [];
         for (const [key, handler] of Object.entries(shortcuts)) {
-            for (const accelerator of this._settings.get_strv(key)) this._grab(accelerator, handler);
+            for (const accelerator of this._settings.get_strv(key)) {
+                if (accelerator) pending.push([accelerator, handler]);
+            }
         }
+        // Mutter lets go of the keybindings freed above a moment later, so
+        // a key GNOME had bound can't be grabbed right away: try again.
+        pending = pending.filter(([accelerator, handler]) => !this._grab(accelerator, handler));
+        if (pending.length === 0) return;
+        let tries = 0;
+        this._regrabId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 100, () => {
+            pending = pending.filter(([accelerator, handler]) => !this._grab(accelerator, handler));
+            if (pending.length > 0 && ++tries < 30) return GLib.SOURCE_CONTINUE;
+            for (const [accelerator] of pending) console.warn(`[tvmode] could not grab ${accelerator}`);
+            this._regrabId = 0;
+            return GLib.SOURCE_REMOVE;
+        });
     }
 
-    private _grab(accelerator: string, handler: () => void): void {
-        if (!accelerator) return;
+    /** True when the accelerator is now TV mode's. */
+    private _grab(accelerator: string, handler: () => void): boolean {
         const action = global.display.grab_accelerator(accelerator, Meta.KeyBindingFlags.NONE);
-        if (action === Meta.KeyBindingAction.NONE) {
-            console.warn(`[tvmode] could not grab ${accelerator}`);
-            return;
-        }
+        if (action === Meta.KeyBindingAction.NONE) return false;
         Main.wm.allowKeybinding(Meta.external_binding_name_for_action(action), KEY_MODES);
         this._actions.set(action, handler);
+        return true;
     }
 
     private _ungrabShortcuts(): void {
+        if (this._regrabId) {
+            GLib.source_remove(this._regrabId);
+            this._regrabId = 0;
+        }
         for (const action of this._actions.keys()) {
             global.display.ungrab_accelerator(action);
             Main.wm.allowKeybinding(Meta.external_binding_name_for_action(action), Shell.ActionMode.NONE);
         }
         this._actions.clear();
-    }
-
-    private _back(): void {
-        const keyboard = this._running?.keyboard;
-        if (!keyboard) return;
-        const time = GLib.get_monotonic_time();
-        keyboard.notify_keyval(time, Clutter.KEY_Escape, Clutter.KeyState.PRESSED);
-        keyboard.notify_keyval(time, Clutter.KEY_Escape, Clutter.KeyState.RELEASED);
     }
 
     private _closeCurrentWindow(): void {
