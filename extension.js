@@ -851,8 +851,8 @@ class WindowAnimationBlocker {
  * No minimize/maximize/close buttons in app title bars while TV mode is on.
  * GTK3, GTK4 and libadwaita headerbars (client-side decorations) follow
  * GNOME's button-layout setting live, so it is set to ':' (no buttons on
- * either side). Title bars Mutter draws itself (server-side decorations)
- * follow the same setting, so they lose their buttons too.
+ * either side). Title bars Mutter draws itself (X11 apps) are removed
+ * altogether by WindowShells.
  *
  * The original layout is saved in the extension's settings rather than in
  * memory, so it is put back even if the shell crashed while TV mode was on.
@@ -1077,6 +1077,12 @@ class TvIntro {
  * Windows that make themselves fullscreen (games, videos) are left alone.
  * Undone by destroy(): backdrops go and maximized windows are restored.
  */
+// _MOTIF_WM_HINTS values: flags=decorations, then functions, decorations,
+// input mode, status. Mutter reads it live and drops (or puts back) the
+// title bar it draws for X11 windows.
+const MOTIF_NO_DECORATIONS = '0x2, 0x0, 0x0, 0x0, 0x0';
+const MOTIF_ALL_DECORATIONS = '0x2, 0x0, 0x1, 0x0, 0x0';
+
 const LAUNCH_TIMEOUT = 20; // seconds of black screen for an app that never shows up
 const REVEAL_TIMEOUT = 1500; // ms: show a new window anyway if it never settles
 
@@ -1088,6 +1094,7 @@ class WindowShells {
         this._pending = new Map(); // new MetaWindow -> reveal timeout id
         this._shells = new Map(); // MetaWindow -> {backdrop, fitId}
         this._maximized = new Set(); // windows we maximized
+        this._undecorated = new Set(); // X11 windows we took the title bar from
         this._grabbed = null; // window being moved/resized by the user
         this._signals = [];
         const connect = (obj, signal, handler) =>
@@ -1148,8 +1155,39 @@ class WindowShells {
         this._launch = null;
     }
 
-    // A new app window: keep it invisible until fitted (see _settled).
+    // Title bars Mutter draws itself (X11 apps that don't draw their own,
+    // e.g. through XWayland) have no API to turn off, so the window's Motif
+    // hints are set to "no decorations" with xprop, like the app itself
+    // could. Wayland apps always draw their own title bars, which follow the
+    // no-buttons layout instead (WindowButtonsHider).
+    _undecorate(win) {
+        if (!isAppWindow(win) || !win.decorated || this._undecorated.has(win) ||
+            win.get_client_type() !== Meta.WindowClientType.X11)
+            return;
+        if (this._setMotifHints(win, MOTIF_NO_DECORATIONS)) {
+            this._undecorated.add(win);
+            win.connectObject('unmanaged', () => this._undecorated.delete(win), this._undecorated);
+        }
+    }
+
+    _setMotifHints(win, hints) {
+        const xid = win.get_description()?.match(/0x[0-9a-f]+/i)?.[0];
+        if (!xid)
+            return false;
+        try {
+            Gio.Subprocess.new(
+                ['xprop', '-id', xid, '-f', '_MOTIF_WM_HINTS', '32c', '-set', '_MOTIF_WM_HINTS', hints],
+                Gio.SubprocessFlags.STDOUT_SILENCE | Gio.SubprocessFlags.STDERR_SILENCE);
+            return true;
+        } catch (e) {
+            console.warn(`[tvmode] could not remove title bar (is xprop installed?): ${e.message}`);
+            return false;
+        }
+    }
+
+    // A new app window: no Mutter title bar, and invisible until fitted.
     hideUntilFitted(win) {
+        this._undecorate(win);
         const actor = win.get_compositor_private();
         if (!actor || !isAppWindow(win) || this._pending.has(win))
             return;
@@ -1185,6 +1223,7 @@ class WindowShells {
         const actor = win.get_compositor_private();
         if (!actor || !isAppWindow(win))
             return;
+        this._undecorate(win);
         if (!this._shells.has(win))
             this._addShell(win, actor);
         this._fitAndReveal(win);
@@ -1311,6 +1350,11 @@ class WindowShells {
         this.endLaunch();
         for (const win of [...this._pending.keys()])
             this._reveal(win);
+        for (const win of this._undecorated) {
+            win.disconnectObject(this._undecorated);
+            this._setMotifHints(win, MOTIF_ALL_DECORATIONS);
+        }
+        this._undecorated.clear();
         for (const win of [...this._shells.keys()]) {
             if (this._maximized.has(win) && win.get_maximized())
                 win.unmaximize(Meta.MaximizeFlags.BOTH);
