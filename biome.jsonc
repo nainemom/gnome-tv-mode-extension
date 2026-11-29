@@ -45,6 +45,9 @@
         // GObject subclasses.
         "noThisInStatic": "off",
         "useLiteralKeys": "off"
+      },
+      "a11y": {
+        "noSvgWithoutTitle": "off"
       }
     }
   },

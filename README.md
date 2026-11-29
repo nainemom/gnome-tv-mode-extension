@@ -14,26 +14,26 @@ Supports GNOME Shell 46, 47, 48, 49, 50 and 51.
 
 ## Screenshots
 
-| | |
-| :---: | :---: |
-| ![Moving through the category rows with the arrow keys](screenshots/navigation.jpg) | ![Home with the open video player shown as a live tile](screenshots/open-apps.jpg) |
-| Move through the rows with a remote's arrow keys | Press Menu to go home. Open apps appear in the first row |
-| ![The TV Mode toggle and remote shortcuts in Quick Settings](screenshots/quick-settings.jpg) | ![The black intro screen with the TV logo](screenshots/intro.jpg) |
-| Turn TV mode on and off from Quick Settings | The intro screen while GNOME starts |
+|                                                                                              |                                                                                    |
+| :------------------------------------------------------------------------------------------: | :--------------------------------------------------------------------------------: |
+|     ![Moving through the category rows with the arrow keys](screenshots/navigation.jpg)      | ![Home with the open video player shown as a live tile](screenshots/open-apps.jpg) |
+|                       Move through the rows with a remote's arrow keys                       |              Press Menu to go home. Open apps appear in the first row              |
+| ![The TV Mode toggle and remote shortcuts in Quick Settings](screenshots/quick-settings.jpg) |         ![The black intro screen with the TV logo](screenshots/intro.jpg)          |
+|                         Turn TV mode on and off from Quick Settings                          |                        The intro screen while GNOME starts                         |
 
 ## Features
 
 - **Home screen.** Rows of app tiles drawn over the wallpaper:
-  - your open apps (one tile per window),
-  - the apps pinned to the dash, as bigger tiles,
-  - every other app grouped into rows: Games, Media, Internet, and Productivity & Tools (apps without a matching category go in the last row).
-  - Hide apps you don't want to see. They move to a Hidden row at the bottom, where you can unhide them.
+    - your open apps (one tile per window),
+    - the apps pinned to the dash, as bigger tiles,
+    - every other app grouped into rows: Games, Media, Internet, and Productivity & Tools (apps without a matching category go in the last row).
+    - Hide apps you don't want to see. They move to a Hidden row at the bottom, where you can unhide them.
 - **Apps open full screen.** Every window is maximized (or made as big as it allows and centered) on a black backdrop. Title bars and window buttons are removed, including on X11 and Electron apps.
 - **Remote buttons.**
-  - **Menu**: hides the open apps and shows the home screen.
-  - **Home**: closes the current app.
+    - **Menu**: hides the open apps and shows the home screen.
+    - **Home**: closes the current app.
 
-  Both can be changed in the extension's settings.
+    Both can be changed in the extension's settings.
 - **Nothing in the way.** No overview, no Activities button, no hot corner, no Super key and no workspace gestures. There is only home and the app in front. The top bar is bigger, has the clock on the left, and is hidden while an app is on screen.
 - **Arrow-key navigation** on the home screen, so a remote's D-pad or a keyboard is all you need.
 - **Intro screen** with a TV logo and your own text, shown while GNOME starts.
@@ -69,25 +69,25 @@ Open the settings from the Extensions app, or run:
 gnome-extensions prefs tvmode@nainemom.github.io
 ```
 
-| Setting   | Default                             | What it does                                 |
-| --------- | ----------------------------------- | -------------------------------------------- |
-| Intro text | `TV Mode`                           | Text under the TV logo on the intro screen   |
-| Hide app  | `Menu` / `XF86MenuKB` (remote Menu) | Hides the open apps and shows home           |
-| Close app | `XF86HomePage` (remote Home)        | Closes the current app window                |
+| Setting    | Default                             | What it does                               |
+| ---------- | ----------------------------------- | ------------------------------------------ |
+| Intro text | `TV Mode`                           | Text under the TV logo on the intro screen |
+| Hide app   | `Menu` / `XF86MenuKB` (remote Menu) | Hides the open apps and shows home         |
+| Close app  | `XF86HomePage` (remote Home)        | Closes the current app window              |
 
 ## Development
 
 The extension is written in TypeScript under [src/](src/) and compiled into `dist/`, which is the folder GNOME Shell loads.
 
-| Command                    | What it does                                                    |
-| -------------------------- | --------------------------------------------------------------- |
-| `npm run build`            | Compile into `dist/`                                            |
-| `npm run dev`              | Run a nested GNOME Shell with the extension. `r` rebuilds and reloads, `q` quits. `NESTED_SIZE=1920x1080` sets the window size. |
-| `npm run check`            | Type check, lint and unit tests                                 |
-| `npm run test:integration` | Run the extension in real GNOME Shell 46–51, in containers (Docker, or `CONTAINER=podman`) |
+| Command                    | What it does                                                                                                                       |
+| -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| `npm run build`            | Compile into `dist/`                                                                                                               |
+| `npm run dev`              | Run a nested GNOME Shell with the extension. `r` rebuilds and reloads, `q` quits. `NESTED_SIZE=1920x1080` sets the window size.    |
+| `npm run check`            | Type check, lint and unit tests                                                                                                    |
+| `npm run test:integration` | Run the extension in real GNOME Shell 46–51, in containers (Docker, or `CONTAINER=podman`)                                         |
 | `npm run test:shexli`      | Check the built extension with [shexli](https://pypi.org/project/shexli/), the extensions.gnome.org review linter (needs Python 3) |
-| `npm run package`          | Build the zip for extensions.gnome.org into `build/`            |
-| `npm run format`           | Format the code with Biome                                      |
+| `npm run package`          | Build the zip for extensions.gnome.org into `build/`                                                                               |
+| `npm run format`           | Format the code with Biome                                                                                                         |
 
 Project layout:
 
