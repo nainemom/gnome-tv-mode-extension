@@ -5,8 +5,10 @@
  *
  * Rows of app tiles:
  *   row 1: the top bar (status icons + clock, right aligned)
- *   row 2: open apps (one tile per window, from all workspaces), if any
- *   row 3: dash (the apps pinned to GNOME's dash, in the dash's order)
+ *   row 2: open apps (one tile per window, from all workspaces), if any;
+ *          untitled
+ *   row 3: pinned (the apps pinned to GNOME's dash, in the dash's order),
+ *          drawn as bigger tiles
  *   then one row per app category (Games, Media, Internet, ...)
  *   last: hidden apps ("Hide" in a tile's menu; "Unhide" brings them back),
  *         only shown while the keyboard is on it (Down from the last row)
@@ -29,11 +31,15 @@ import {closestIndex, nextRow, stepInRow} from '../lib/navigation.js';
 import {isAppWindow} from './apps.js';
 import {verticalBox} from './compat.js';
 import {SignalTracker} from './signals.js';
-import {ACTIVATE_KEYS, TvTile} from './tile.js';
+import {ACTIVATE_KEYS, type TileSize, TvTile} from './tile.js';
 
 const SCROLL_TIME = 200;
 const ROW_SNAP_OFFSET = 40;
+// Where the rows start, as a fraction of the screen height.
+const ROWS_TOP = 0.33;
 const BLUR_EFFECT = 'tvmode-wallpaper-blur';
+const GRAY_EFFECT = 'tvmode-wallpaper-gray';
+const DIM_EFFECT = 'tvmode-wallpaper-dim';
 
 const ARROWS: ReadonlyMap<number, readonly [dx: number, dy: -1 | 0 | 1]> = new Map([
     [Clutter.KEY_Up, [0, -1]],
@@ -91,6 +97,7 @@ export class TvHome {
     private readonly _scrollView: St.ScrollView;
     private readonly _list: St.BoxLayout;
     private readonly _signals = new SignalTracker();
+    private readonly _topSpace = new St.Widget();
     private _rows: Row[] = [];
     /** The last focused tile: its row key and focusId. */
     private _lastFocus: {row: string; id: string} | null = null;
@@ -145,14 +152,19 @@ export class TvHome {
             this._bgGroup.connect('child-added', (_group, child) => {
                 if (child !== this.actor) {
                     this._bgGroup.set_child_above_sibling(this.actor, null);
-                    this._blurWallpaper(child);
+                    this._styleWallpaper(child);
                 }
             }),
         );
         signals.add(
             this._settings,
-            this._settings.connect('changed::wallpaper-blur', () => this._syncBlur()),
+            this._settings.connect('changed::wallpaper-blur', () => this._syncWallpaper()),
         );
+        for (const key of ['wallpaper-grayscale', 'wallpaper-dim'])
+            signals.add(
+                this._settings,
+                this._settings.connect(`changed::${key}`, () => this._syncWallpaper()),
+            );
         signals.add(this._settings, this._settings.connect('changed::hidden-apps', invalidate));
         // Put rows shown only while focused away once the keyboard moves on
         // within home (not when it goes to the tile's menu or an app).
@@ -166,7 +178,7 @@ export class TvHome {
                 }
             }),
         );
-        this._syncBlur();
+        this._syncWallpaper();
 
         this._relayout();
         this._rebuild();
@@ -176,15 +188,41 @@ export class TvHome {
         this._signals.disconnectAll();
         if (this._rebuildId) GLib.source_remove(this._rebuildId);
         this._rebuildId = 0;
-        for (const child of this._bgGroup.get_children()) child.remove_effect_by_name(BLUR_EFFECT);
+        for (const child of this._bgGroup.get_children()) {
+            for (const name of [BLUR_EFFECT, GRAY_EFFECT, DIM_EFFECT]) child.remove_effect_by_name(name);
+        }
         this.actor.destroy();
     }
 
-    /** Blur every wallpaper actor (one per monitor) by the configured radius. */
-    private _syncBlur(): void {
+    /** Style every wallpaper actor (one per monitor). */
+    private _syncWallpaper(): void {
         for (const child of this._bgGroup.get_children()) {
-            if (child !== this.actor) this._blurWallpaper(child);
+            if (child !== this.actor) this._styleWallpaper(child);
         }
+    }
+
+    /** Black and white, darker and blurred, as configured. */
+    private _styleWallpaper(actor: Clutter.Actor): void {
+        const gray = this._settings.get_boolean('wallpaper-grayscale');
+        const hasGray = actor.get_effect(GRAY_EFFECT) !== null;
+        if (gray && !hasGray)
+            actor.add_effect_with_name(GRAY_EFFECT, new Clutter.DesaturateEffect({factor: 1}));
+        else if (!gray && hasGray) actor.remove_effect_by_name(GRAY_EFFECT);
+
+        const dim = this._settings.get_int('wallpaper-dim') / 100;
+        const current = actor.get_effect(DIM_EFFECT);
+        if (dim <= 0) {
+            if (current) actor.remove_effect(current);
+        } else {
+            let effect = current instanceof Clutter.BrightnessContrastEffect ? current : null;
+            if (!effect) {
+                effect = new Clutter.BrightnessContrastEffect();
+                actor.add_effect_with_name(DIM_EFFECT, effect);
+            }
+            effect.set_brightness(-dim);
+        }
+
+        this._blurWallpaper(actor);
     }
 
     private _blurWallpaper(actor: Clutter.Actor): void {
@@ -210,6 +248,19 @@ export class TvHome {
         this.actor.set_size(monitor.width, monitor.height);
         const scale = St.ThemeContext.get_for_stage(global.stage).scale_factor;
         this.actor.style = `padding-top: ${Math.round(Main.panel.height / scale)}px;`;
+        this._syncTopSpace();
+    }
+
+    /**
+     * The rows start a third of the way down the screen. The space above is
+     * part of the scrolled list (a spacer, not padding: see stylesheet.css),
+     * so the rows scroll up into it.
+     */
+    private _syncTopSpace(): void {
+        const monitor = Main.layoutManager.primaryMonitor;
+        if (!monitor) return;
+        const space = Math.max(0, monitor.height * ROWS_TOP - Main.panel.height);
+        this._topSpace.height = Math.round(space);
     }
 
     /** True while the keyboard is on home (tiles or top bar row). */
@@ -234,7 +285,9 @@ export class TvHome {
     // ---- Building rows ----
 
     private _rebuild(): void {
+        if (this._topSpace.get_parent()) this._list.remove_child(this._topSpace);
         this._list.destroy_all_children();
+        this._list.add_child(this._topSpace);
         this._rows = [];
 
         const hiddenIds = new Set(this._settings.get_strv('hidden-apps'));
@@ -259,9 +312,12 @@ export class TvHome {
                 const app = tracker.get_window_app(win);
                 return app ? [{app, win}] : [];
             });
-        this._addRow('windows', _('Open Apps'), windows);
+        // No title: the window previews speak for themselves.
+        this._addRow('windows', null, windows);
         // The apps pinned to GNOME's dash ("Pin to Dash" in a tile's menu).
-        this._addRow('dash', _('Dash'), this._favorites.getFavorites().filter(shown).map(appEntry));
+        this._addRow('pinned', _('Pinned'), this._favorites.getFavorites().filter(shown).map(appEntry), {
+            size: 'large',
+        });
 
         const visible = installed.filter(shown);
         const rows = groupByCategory(visible, app => app.get_app_info()?.get_categories());
@@ -271,7 +327,7 @@ export class TvHome {
 
         // Hidden apps that are still installed (and not hidden by the system).
         this._addRow('hidden', _('Hidden'), installed.filter(app => !shown(app)).map(appEntry), {
-            small: true,
+            size: 'small',
             onlyWhenFocused: true,
         });
     }
@@ -286,9 +342,9 @@ export class TvHome {
 
     private _addRow(
         key: string,
-        title: string,
+        title: string | null,
         entries: readonly Entry[],
-        {small = false, onlyWhenFocused = false} = {},
+        {size = 'normal' as TileSize, onlyWhenFocused = false} = {},
     ): void {
         if (entries.length === 0) return;
 
@@ -296,7 +352,7 @@ export class TvHome {
             ...verticalBox(),
             style_class: 'tvmode-section',
         });
-        section.add_child(new St.Label({style_class: 'tvmode-section-title', text: title}));
+        if (title) section.add_child(new St.Label({style_class: 'tvmode-section-title', text: title}));
 
         const scrollView = new St.ScrollView({
             style_class: 'tvmode-row-scroll',
@@ -311,7 +367,7 @@ export class TvHome {
         // Draw tiles into the row's side padding (clipping happens at the
         // scroll view's edge instead), so tiles reach the screen edge.
         const box = new St.BoxLayout({
-            style_class: small ? 'tvmode-row tvmode-row-small' : 'tvmode-row',
+            style_class: size === 'normal' ? 'tvmode-row' : `tvmode-row tvmode-row-${size}`,
             clip_to_view: false,
         });
         scrollView.child = box;
@@ -320,7 +376,7 @@ export class TvHome {
         const row: Row = {key, section, scrollView, items: [], onlyWhenFocused};
         if (onlyWhenFocused) section.hide();
         for (const {app, win} of entries) {
-            const tile = new TvTile(app, win, {small});
+            const tile = new TvTile(app, win, {size});
             tile.onLaunch = this._onLaunch;
             const isHidden = this._settings.get_strv('hidden-apps').includes(app.get_id());
             tile.menuAction = {

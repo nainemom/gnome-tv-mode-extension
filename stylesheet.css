@@ -29,7 +29,7 @@
   spacing: 24px;
 }
 
-/* Tiles: translucent black, the accent border shows the focused one. */
+/* Tiles: translucent black, a light border shows the focused one. */
 .tvmode-tile,
 .tvmode-window-tile {
   border-radius: 20px;
@@ -41,7 +41,7 @@
 
 .tvmode-tile:focus,
 .tvmode-window-tile:focus {
-  border-color: -st-accent-color;
+  border-color: rgba(255, 255, 255, 0.85);
 }
 
 .tvmode-tile {
@@ -81,6 +81,22 @@
 
 .tvmode-tile-small .tvmode-tile-label {
   font-size: 12pt;
+}
+
+/* Pinned row: bigger tiles (same icon and text), tinted with their icon's color (set per
+ * tile in tile.ts; this background is only the fallback). */
+.tvmode-row-large {
+  spacing: 28px;
+}
+
+.tvmode-tile-large {
+  height: 136px;
+  padding: 12px 64px 12px 48px;
+  border-radius: 24px;
+}
+
+.tvmode-tile-large .tvmode-tile-box {
+  spacing: 26px;
 }
 
 /* Open apps row: one card per window, a live preview with the title below. */

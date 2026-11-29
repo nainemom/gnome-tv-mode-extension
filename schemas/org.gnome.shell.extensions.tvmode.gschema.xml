@@ -17,6 +17,17 @@
       <summary>Wallpaper blur</summary>
       <description>How much the wallpaper behind the home screen is blurred, in pixels. 0 turns blurring off.</description>
     </key>
+    <key name="wallpaper-grayscale" type="b">
+      <default>true</default>
+      <summary>Black and white wallpaper</summary>
+      <description>Show the wallpaper behind the home screen in black and white.</description>
+    </key>
+    <key name="wallpaper-dim" type="i">
+      <range min="0" max="100"/>
+      <default>45</default>
+      <summary>Wallpaper dimming</summary>
+      <description>How much darker the wallpaper behind the home screen is shown, in percent. 0 leaves it as it is, 100 makes it black.</description>
+    </key>
     <key name="shortcut-close" type="as">
       <default><![CDATA[['XF86HomePage']]]></default>
       <summary>Close app</summary>

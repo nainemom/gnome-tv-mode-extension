@@ -10,6 +10,7 @@ import * as BoxPointer from 'resource:///org/gnome/shell/ui/boxpointer.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
 
+import {cssColor, iconColor, type Rgb, tileGradient} from '../lib/color.js';
 import {coverFrame} from '../lib/geometry.js';
 import {launchApp} from './apps.js';
 import {ALL_MOUSE_BUTTONS, verticalBox} from './compat.js';
@@ -18,6 +19,9 @@ import {SignalTracker} from './signals.js';
 
 const TILE_ICON_SIZE = 76;
 const SMALL_TILE_ICON_SIZE = 36;
+// Large tiles' tint: the icon's color is read from it at this size.
+const TINT_SAMPLE_SIZE = 32;
+const TINT_ALPHA = 0.35;
 // Holding Enter on a tile this long opens its menu.
 const MENU_HOLD_TIME = 500;
 const WINDOW_TITLE_ICON_SIZE = 24;
@@ -30,6 +34,31 @@ export const ACTIVATE_KEYS: readonly number[] = [
     Clutter.KEY_ISO_Enter,
     Clutter.KEY_space,
 ];
+
+let iconTheme: St.IconTheme | null = null;
+
+/** The app icon's color, or null if its pixels can't be read. */
+function appIconColor(app: Shell.App): Rgb | null {
+    try {
+        iconTheme ??= new St.IconTheme();
+        const info = iconTheme.lookup_by_gicon(
+            app.get_icon(),
+            TINT_SAMPLE_SIZE,
+            St.IconLookupFlags.FORCE_SIZE,
+        );
+        const pixbuf = info?.load_icon();
+        if (!pixbuf) return null;
+        return iconColor(
+            pixbuf.get_pixels(),
+            pixbuf.get_width(),
+            pixbuf.get_height(),
+            pixbuf.get_rowstride(),
+            pixbuf.get_n_channels(),
+        );
+    } catch {
+        return null;
+    }
+}
 
 /**
  * Places a window's clone so the window's frame (not its shadows or other
@@ -75,6 +104,20 @@ type AppMenuParams = ConstructorParameters<typeof AppMenu>[2];
 // copy a typo from GNOME's doc comment.
 const APP_MENU_PARAMS = {favoritesSection: true, showSingleWindows: true} as unknown as AppMenuParams;
 
+export type TileSize = 'small' | 'normal' | 'large';
+
+const TILE_ICON_SIZES: Readonly<Record<TileSize, number>> = {
+    small: SMALL_TILE_ICON_SIZE,
+    normal: TILE_ICON_SIZE,
+    large: TILE_ICON_SIZE,
+};
+
+const TILE_STYLE_CLASSES: Readonly<Record<TileSize, string>> = {
+    small: 'tvmode-tile tvmode-tile-small',
+    normal: 'tvmode-tile',
+    large: 'tvmode-tile tvmode-tile-large',
+};
+
 /**
  * A tall app tile: icon and name. Click/Enter opens the app (or brings it
  * back), middle click opens a new window, right click / Menu key / holding
@@ -104,10 +147,13 @@ export class TvTile extends St.Button {
     private _focusOnRelease = false;
     private readonly _windowSignals = new SignalTracker();
 
-    /** Given small, an app tile is drawn smaller (for less important rows). */
-    constructor(app: Shell.App, win: Meta.Window | null = null, {small = false} = {}) {
+    /**
+     * An app tile's size: small for less important rows, large (bigger,
+     * tinted with its icon's color) for the pinned row.
+     */
+    constructor(app: Shell.App, win: Meta.Window | null = null, {size = 'normal' as TileSize} = {}) {
         super({
-            style_class: win ? 'tvmode-window-tile' : small ? 'tvmode-tile tvmode-tile-small' : 'tvmode-tile',
+            style_class: win ? 'tvmode-window-tile' : TILE_STYLE_CLASSES[size],
             can_focus: true,
             reactive: true,
             track_hover: true,
@@ -118,10 +164,9 @@ export class TvTile extends St.Button {
         this.focusId = win ? `window:${win.get_id()}` : app.get_id();
 
         this.set_child(
-            win
-                ? this._buildWindowCard(app, win)
-                : this._buildAppTile(app, small ? SMALL_TILE_ICON_SIZE : TILE_ICON_SIZE),
+            win ? this._buildWindowCard(app, win) : this._buildAppTile(app, TILE_ICON_SIZES[size]),
         );
+        if (!win && size === 'large') this._tintWithIcon(app);
 
         this.connect('popup-menu', () => this.popupMenu());
         // Connected before the menu exists, so these run ahead of the key
@@ -170,6 +215,17 @@ export class TvTile extends St.Button {
 
         box.add_child(labelBox);
         return box;
+    }
+
+    /** Tint the tile with its icon's color (see lib/color.ts). */
+    private _tintWithIcon(app: Shell.App): void {
+        const color = appIconColor(app);
+        if (!color) return;
+        const {top, bottom} = tileGradient(color);
+        this.style =
+            'background-gradient-direction: vertical;' +
+            `background-gradient-start: ${cssColor(top, TINT_ALPHA)};` +
+            `background-gradient-end: ${cssColor(bottom, TINT_ALPHA)};`;
     }
 
     /** A live preview of the window, and the app icon and window title below. */
