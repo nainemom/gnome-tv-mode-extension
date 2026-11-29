@@ -2,13 +2,6 @@
 // exist in every supported version (the integration tests use them all).
 import type Clutter from 'gi://Clutter';
 import type St from 'gi://St';
-import type {PopupMenuItem} from '@girs/gnome-shell/ui/popupMenu';
-
-declare module '@girs/gnome-shell/ui/appMenu' {
-    interface AppMenu {
-        _toggleFavoriteItem: PopupMenuItem;
-    }
-}
 
 declare module '@girs/gnome-shell/ui/panel' {
     interface Panel {

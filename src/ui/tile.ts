@@ -5,7 +5,6 @@ import Meta from 'gi://Meta';
 import Pango from 'gi://Pango';
 import type Shell from 'gi://Shell';
 import St from 'gi://St';
-import {gettext as _} from 'resource:///org/gnome/shell/extensions/extension.js';
 import {AppMenu} from 'resource:///org/gnome/shell/ui/appMenu.js';
 import * as BoxPointer from 'resource:///org/gnome/shell/ui/boxpointer.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
@@ -76,21 +75,6 @@ type AppMenuParams = ConstructorParameters<typeof AppMenu>[2];
 const APP_MENU_PARAMS = {favoritesSection: true, showSingleWindows: true} as unknown as AppMenuParams;
 
 /**
- * GNOME's app menu, with the favorite item named after the home screen's
- * Favorites row instead of the dash (which TV mode doesn't show).
- */
-class TvAppMenu extends AppMenu {
-    override _updateFavoriteItem(): void {
-        super._updateFavoriteItem();
-        const id = this._app?.id;
-        if (!id || !this._toggleFavoriteItem.visible) return;
-        this._toggleFavoriteItem.label.text = this._appFavorites.isFavorite(id)
-            ? _('Remove from Favorites')
-            : _('Add to Favorites');
-    }
-}
-
-/**
  * A tall app tile: icon and name. Click/Enter opens the app (or brings it
  * back), middle click opens a new window, right click / Menu key / holding
  * Enter shows GNOME's app menu.
@@ -111,7 +95,7 @@ export class TvTile extends St.Button {
     /** Called right before the tile opens its app or window. */
     onLaunch: (() => void) | null = null;
 
-    private _menu: TvAppMenu | null = null;
+    private _menu: AppMenu | null = null;
     private _menuManager: PopupMenu.PopupMenuManager | null = null;
     private _holdId = 0;
     private _focusOnRelease = false;
@@ -295,7 +279,7 @@ export class TvTile extends St.Button {
     popupMenu(focusItem = true): void {
         let menu = this._menu;
         if (!menu) {
-            menu = new TvAppMenu(this, St.Side.TOP, APP_MENU_PARAMS);
+            menu = new AppMenu(this, St.Side.TOP, APP_MENU_PARAMS);
             menu.setApp(this.app);
             this._menuManager = new PopupMenu.PopupMenuManager(this);
             this._menuManager.addMenu(menu);

@@ -5,8 +5,8 @@
  *
  * Rows of app tiles:
  *   row 1: the top bar (status icons + clock, right aligned)
- *   row 2: open apps (one tile per window, from all workspaces)
- *   row 3: favorites (via "Add to Favorites" in a tile's menu)
+ *   row 2: dash (the apps pinned to GNOME's dash, in the dash's order)
+ *   row 3: open apps (one tile per window, from all workspaces)
  *   then one row per app category (Games, Development, ...)
  */
 import Clutter from 'gi://Clutter';
@@ -233,10 +233,9 @@ export class TvHome {
                 const app = tracker.get_window_app(win);
                 return app ? [{app, win}] : [];
             });
+        // The apps pinned to GNOME's dash ("Pin to Dash" in a tile's menu).
+        this._addRow('dash', _('Dash'), this._favorites.getFavorites().map(appEntry));
         this._addRow('windows', _('Open Apps'), windows);
-
-        // Running apps are already in the open apps row.
-        this._addRow('dash', _('Favorites'), this._favorites.getFavorites().map(appEntry));
 
         const {rows, other} = groupByCategory(installed, app => app.get_app_info()?.get_categories());
         CATEGORY_ROWS.forEach((row, i) => {
