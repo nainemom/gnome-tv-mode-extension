@@ -44,7 +44,7 @@ import {QuickMenuToggle, SystemIndicator} from 'resource:///org/gnome/shell/ui/q
 // never on the lock screen.
 const KEY_MODES = Shell.ActionMode.NORMAL | Shell.ActionMode.POPUP;
 const SCROLL_TIME = 200;
-const TILE_ICON_SIZE = 76;
+const TILE_ICON_SIZE = 56;
 // Holding Enter on a tile this long opens its menu.
 const MENU_HOLD_TIME = 500;
 const WINDOW_TITLE_ICON_SIZE = 24;
