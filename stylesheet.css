@@ -3,8 +3,14 @@
 /* No -st-vfade-offset/-st-hfade-offset on the scroll views: the fade
  * effect leaves stale pixels at the screen edges while scrolling. */
 
+/* The gap above the first row is padding on the scroll view, not on the
+ * scrolled list: St leaves a list's own padding out of the area it
+ * repaints, so the bottom 8px would keep stale pixels while scrolling. */
+.tvmode-home-scroll {
+  padding-top: 8px;
+}
+
 .tvmode-rows {
-  padding: 8px 0 0 0;
   spacing: 12px;
 }
 
