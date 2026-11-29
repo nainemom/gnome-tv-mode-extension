@@ -5,9 +5,11 @@
  *
  * Rows of app tiles:
  *   row 1: the top bar (status icons + clock, right aligned)
- *   row 2: dash (the apps pinned to GNOME's dash, in the dash's order)
- *   row 3: open apps (one tile per window, from all workspaces)
- *   then one row per app category (Games, Development, ...)
+ *   row 2: open apps (one tile per window, from all workspaces), if any
+ *   row 3: dash (the apps pinned to GNOME's dash, in the dash's order)
+ *   then one row per app category (Games, Media, Internet, ...)
+ *   last: hidden apps ("Hide" in a tile's menu; "Unhide" brings them back),
+ *         only shown while the keyboard is on it (Down from the last row)
  */
 import Clutter from 'gi://Clutter';
 import type Gio from 'gi://Gio';
@@ -74,6 +76,8 @@ interface Row {
     readonly section: St.BoxLayout;
     readonly scrollView: St.ScrollView;
     readonly items: TvTile[];
+    /** Kept out of sight until the keyboard moves onto it. */
+    readonly onlyWhenFocused: boolean;
 }
 
 export class TvHome {
@@ -142,6 +146,19 @@ export class TvHome {
         signals.add(
             this._settings,
             this._settings.connect('changed::wallpaper-blur', () => this._syncBlur()),
+        );
+        signals.add(this._settings, this._settings.connect('changed::hidden-apps', invalidate));
+        // Put rows shown only while focused away once the keyboard moves on
+        // within home (not when it goes to the tile's menu or an app).
+        signals.add(
+            global.stage,
+            global.stage.connect('notify::key-focus', () => {
+                const focus = global.stage.key_focus;
+                if (!focus || !this.hasFocus()) return;
+                for (const row of this._rows) {
+                    if (row.onlyWhenFocused && !row.section.contains(focus)) this._conceal(row);
+                }
+            }),
         );
         this._syncBlur();
 
@@ -214,6 +231,9 @@ export class TvHome {
         this._list.destroy_all_children();
         this._rows = [];
 
+        const hiddenIds = new Set(this._settings.get_strv('hidden-apps'));
+        const shown = (app: Shell.App): boolean => !hiddenIds.has(app.get_id());
+
         const installed = this._appSystem
             .get_installed()
             .filter(info => info.should_show())
@@ -233,18 +253,37 @@ export class TvHome {
                 const app = tracker.get_window_app(win);
                 return app ? [{app, win}] : [];
             });
-        // The apps pinned to GNOME's dash ("Pin to Dash" in a tile's menu).
-        this._addRow('dash', _('Dash'), this._favorites.getFavorites().map(appEntry));
         this._addRow('windows', _('Open Apps'), windows);
+        // The apps pinned to GNOME's dash ("Pin to Dash" in a tile's menu).
+        this._addRow('dash', _('Dash'), this._favorites.getFavorites().filter(shown).map(appEntry));
 
-        const {rows, other} = groupByCategory(installed, app => app.get_app_info()?.get_categories());
+        const visible = installed.filter(shown);
+        const rows = groupByCategory(visible, app => app.get_app_info()?.get_categories());
         CATEGORY_ROWS.forEach((row, i) => {
             this._addRow(row.title, _(row.title), (rows[i] ?? []).map(appEntry));
         });
-        this._addRow('other', _('Other'), other.map(appEntry));
+
+        // Hidden apps that are still installed (and not hidden by the system).
+        this._addRow('hidden', _('Hidden'), installed.filter(app => !shown(app)).map(appEntry), {
+            small: true,
+            onlyWhenFocused: true,
+        });
     }
 
-    private _addRow(key: string, title: string, entries: readonly Entry[]): void {
+    /** Hide the app from home's app rows, or bring it back. */
+    private _setHidden(app: Shell.App, hide: boolean): void {
+        const id = app.get_id();
+        const ids = this._settings.get_strv('hidden-apps').filter(other => other !== id);
+        if (hide) ids.push(id);
+        this._settings.set_strv('hidden-apps', ids);
+    }
+
+    private _addRow(
+        key: string,
+        title: string,
+        entries: readonly Entry[],
+        {small = false, onlyWhenFocused = false} = {},
+    ): void {
         if (entries.length === 0) return;
 
         const section = new St.BoxLayout({
@@ -265,14 +304,23 @@ export class TvHome {
         scrollView.connect('scroll-event', (_actor, event) => this._onRowScroll(scrollView, event));
         // Draw tiles into the row's side padding (clipping happens at the
         // scroll view's edge instead), so tiles reach the screen edge.
-        const box = new St.BoxLayout({style_class: 'tvmode-row', clip_to_view: false});
+        const box = new St.BoxLayout({
+            style_class: small ? 'tvmode-row tvmode-row-small' : 'tvmode-row',
+            clip_to_view: false,
+        });
         scrollView.child = box;
         section.add_child(scrollView);
 
-        const row: Row = {key, section, scrollView, items: []};
+        const row: Row = {key, section, scrollView, items: [], onlyWhenFocused};
+        if (onlyWhenFocused) section.hide();
         for (const {app, win} of entries) {
-            const tile = new TvTile(app, win);
+            const tile = new TvTile(app, win, {small});
             tile.onLaunch = this._onLaunch;
+            const isHidden = this._settings.get_strv('hidden-apps').includes(app.get_id());
+            tile.menuAction = {
+                label: isHidden ? _('Unhide') : _('Hide'),
+                activate: () => this._setHidden(app, !isHidden),
+            };
             if (win) {
                 const id = win.connect('unmanaged', () => this._invalidate());
                 tile.connect('destroy', () => win.disconnect(id));
@@ -287,6 +335,43 @@ export class TvHome {
 
         this._rows.push(row);
         this._list.add_child(section);
+    }
+
+    /** Show a row kept out of sight, laid out at once so it can be measured and focused. */
+    private _reveal(row: Row): void {
+        const section = row.section;
+        if (section.visible && !section.get_transition('height')) return;
+        // Stop a running _conceal() and start from its current opacity.
+        section.remove_transition('height');
+        section.height = -1;
+        section.clip_to_allocation = false;
+        if (!section.visible) section.opacity = 0;
+        section.show();
+        section.ease({opacity: 255, duration: SCROLL_TIME, mode: Clutter.AnimationMode.EASE_OUT_QUAD});
+        // Getting the allocation of an actor that needs one lays out the stage now.
+        section.get_allocation_box();
+    }
+
+    /**
+     * Put a row shown only while focused away, collapsing it smoothly so the
+     * rows above (and the page scroll) don't jump.
+     */
+    private _conceal(row: Row): void {
+        const section = row.section;
+        if (!section.visible || section.get_transition('height')) return;
+        section.clip_to_allocation = true;
+        section.ease({
+            height: 0,
+            opacity: 0,
+            duration: SCROLL_TIME,
+            mode: Clutter.AnimationMode.EASE_OUT_QUAD,
+            onComplete: () => {
+                section.hide();
+                section.height = -1;
+                section.opacity = 255;
+                section.clip_to_allocation = false;
+            },
+        });
     }
 
     /**
@@ -356,6 +441,7 @@ export class TvHome {
     focusDefault(): void {
         const last = this._lastFocus;
         const row = this._rows.find(r => r.key === last?.row) ?? this._rows[0];
+        if (row) this._reveal(row);
         const item = row?.items.find(i => i.focusId === last?.id) ?? row?.items[0];
         (item ?? this._panelItems()[0])?.grab_key_focus();
     }
@@ -405,6 +491,9 @@ export class TvHome {
         const targetRow = target === null ? undefined : rows[target];
         const current = row[i];
         if (!targetRow || !current) return true;
+        // Row 0 is the top bar; the rest are this._rows.
+        const targetTileRow = target === null ? undefined : this._rows[target - 1];
+        if (targetTileRow) this._reveal(targetTileRow);
 
         // Pick the item in the next row that is closest horizontally.
         const next = targetRow[closestIndex(targetRow.map(centerX), centerX(current))];

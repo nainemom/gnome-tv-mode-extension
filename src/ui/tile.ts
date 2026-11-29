@@ -17,6 +17,7 @@ import {createRoundedCorners} from './roundedCorners.js';
 import {SignalTracker} from './signals.js';
 
 const TILE_ICON_SIZE = 76;
+const SMALL_TILE_ICON_SIZE = 36;
 // Holding Enter on a tile this long opens its menu.
 const MENU_HOLD_TIME = 500;
 const WINDOW_TITLE_ICON_SIZE = 24;
@@ -94,6 +95,8 @@ export class TvTile extends St.Button {
     readonly focusId: string;
     /** Called right before the tile opens its app or window. */
     onLaunch: (() => void) | null = null;
+    /** An extra item at the end of the tile's menu. Set before the menu first opens. */
+    menuAction: {readonly label: string; readonly activate: () => void} | null = null;
 
     private _menu: AppMenu | null = null;
     private _menuManager: PopupMenu.PopupMenuManager | null = null;
@@ -101,9 +104,10 @@ export class TvTile extends St.Button {
     private _focusOnRelease = false;
     private readonly _windowSignals = new SignalTracker();
 
-    constructor(app: Shell.App, win: Meta.Window | null = null) {
+    /** Given small, an app tile is drawn smaller (for less important rows). */
+    constructor(app: Shell.App, win: Meta.Window | null = null, {small = false} = {}) {
         super({
-            style_class: win ? 'tvmode-window-tile' : 'tvmode-tile',
+            style_class: win ? 'tvmode-window-tile' : small ? 'tvmode-tile tvmode-tile-small' : 'tvmode-tile',
             can_focus: true,
             reactive: true,
             track_hover: true,
@@ -113,7 +117,11 @@ export class TvTile extends St.Button {
         this.window = win;
         this.focusId = win ? `window:${win.get_id()}` : app.get_id();
 
-        this.set_child(win ? this._buildWindowCard(app, win) : this._buildAppTile(app));
+        this.set_child(
+            win
+                ? this._buildWindowCard(app, win)
+                : this._buildAppTile(app, small ? SMALL_TILE_ICON_SIZE : TILE_ICON_SIZE),
+        );
 
         this.connect('popup-menu', () => this.popupMenu());
         // Connected before the menu exists, so these run ahead of the key
@@ -131,7 +139,7 @@ export class TvTile extends St.Button {
     }
 
     /** Icon and app name side by side. */
-    private _buildAppTile(app: Shell.App): St.BoxLayout {
+    private _buildAppTile(app: Shell.App, iconSize: number): St.BoxLayout {
         const box = new St.BoxLayout({
             style_class: 'tvmode-tile-box',
             x_expand: true,
@@ -140,7 +148,7 @@ export class TvTile extends St.Button {
         });
         box.add_child(
             new St.Bin({
-                child: app.create_icon_texture(TILE_ICON_SIZE),
+                child: app.create_icon_texture(iconSize),
                 x_align: Clutter.ActorAlign.CENTER,
                 y_align: Clutter.ActorAlign.CENTER,
             }),
@@ -281,6 +289,11 @@ export class TvTile extends St.Button {
         if (!menu) {
             menu = new AppMenu(this, St.Side.TOP, APP_MENU_PARAMS);
             menu.setApp(this.app);
+            if (this.menuAction) {
+                const {label, activate} = this.menuAction;
+                menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
+                menu.addAction(label, activate);
+            }
             this._menuManager = new PopupMenu.PopupMenuManager(this);
             this._menuManager.addMenu(menu);
             Main.uiGroup.add_child(menu.actor);

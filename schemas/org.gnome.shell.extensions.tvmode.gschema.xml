@@ -37,6 +37,11 @@
       <summary>Exit TV mode</summary>
       <description>Turns TV mode off.</description>
     </key>
+    <key name="hidden-apps" type="as">
+      <default>[]</default>
+      <summary>Hidden apps</summary>
+      <description>IDs of the apps (desktop file names) hidden from the home screen's app rows. They are listed in the Hidden row at the bottom of home instead, where they can be unhidden.</description>
+    </key>
     <key name="saved-button-layout" type="as">
       <default>[]</default>
       <summary>Saved window button layout (internal)</summary>

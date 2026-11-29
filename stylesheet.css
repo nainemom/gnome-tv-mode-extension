@@ -59,6 +59,30 @@
   text-align: left;
 }
 
+/* Hidden row: smaller, dimmer tiles, so it reads as secondary. */
+.tvmode-row-small {
+  spacing: 16px;
+}
+
+.tvmode-tile-small {
+  height: 56px;
+  padding: 6px 24px 6px 16px;
+  border-radius: 14px;
+  color: rgba(255, 255, 255, 0.75);
+}
+
+.tvmode-tile-small:focus {
+  color: #ffffff;
+}
+
+.tvmode-tile-small .tvmode-tile-box {
+  spacing: 12px;
+}
+
+.tvmode-tile-small .tvmode-tile-label {
+  font-size: 12pt;
+}
+
 /* Open apps row: one card per window, a live preview with the title below. */
 .tvmode-window-tile {
   padding: 8px;
