@@ -18,14 +18,14 @@
       <description>How much the wallpaper behind the home screen is blurred, in pixels. 0 turns blurring off.</description>
     </key>
     <key name="shortcut-close" type="as">
-      <default><![CDATA[['Menu', 'XF86MenuKB']]]></default>
+      <default><![CDATA[['XF86HomePage']]]></default>
       <summary>Close app</summary>
-      <description>Closes the current app window. The default is a remote's Menu button (sent as Menu or XF86MenuKB).</description>
+      <description>Closes the current app window. The default is a remote's Home button.</description>
     </key>
     <key name="shortcut-home" type="as">
-      <default><![CDATA[['XF86HomePage']]]></default>
+      <default><![CDATA[['Menu', 'XF86MenuKB']]]></default>
       <summary>Hide app</summary>
-      <description>Hides (minimizes) the open apps and shows the home screen. The default is a remote's Home button.</description>
+      <description>Hides (minimizes) the open apps and shows the home screen. The default is a remote's Menu button (sent as Menu or XF86MenuKB).</description>
     </key>
     <key name="hidden-apps" type="as">
       <default>[]</default>

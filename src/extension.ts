@@ -10,7 +10,7 @@
  *    wallpaper and below all windows. You see it whenever no window covers
  *    it (all closed or minimized), just like desktop icons (ui/home.ts).
  *  - Remote-style shortcuts, editable in the extension's settings:
- *    Hide app (the remote's Home button) and Close app (its Menu button).
+ *    Hide app (the remote's Menu button) and Close app (its Home button).
  *  - No overview: the Activities button, Super key, hot corner and
  *    gestures are all turned off. There is only home and the app in front.
  *

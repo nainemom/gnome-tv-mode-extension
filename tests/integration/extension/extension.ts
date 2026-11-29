@@ -248,11 +248,11 @@ const tests: Array<[string, () => Promise<void>]> = [
         },
     ],
     [
-        'Hide shortcut (remote Home button) minimizes the app and shows home',
+        'Hide shortcut (remote Menu button) minimizes the app and shows home',
         async () => {
             const [win] = windowsOf(TEST_APP);
             assert(win !== undefined, 'test app is not open');
-            await press(Clutter.KEY_HomePage);
+            await press(Clutter.KEY_Menu);
             await waitFor('the window to minimize', () => win.minimized);
             await waitFor('the top bar to show', () => Main.layoutManager.panelBox.visible);
             await waitFor('keyboard focus on the window tile', () => {
@@ -274,9 +274,9 @@ const tests: Array<[string, () => Promise<void>]> = [
         },
     ],
     [
-        'Close shortcut (remote Menu button) closes the app',
+        'Close shortcut (remote Home button) closes the app',
         async () => {
-            await press(Clutter.KEY_Menu);
+            await press(Clutter.KEY_HomePage);
             await waitFor('the app to close', () => windowsOf(TEST_APP).length === 0);
             await waitFor('keyboard focus back on home', focusIsOnHome);
         },
@@ -326,7 +326,7 @@ const tests: Array<[string, () => Promise<void>]> = [
         async () => {
             const [win] = windowsOf(PREFS_APP);
             assert(win !== undefined, 'the prefs window is not open');
-            await press(Clutter.KEY_HomePage);
+            await press(Clutter.KEY_MenuKB);
             // Mutter won't minimize a dialog: TV mode hides it instead.
             await waitFor('the prefs window to hide', () => windowActor(win)?.visible === false);
             await waitFor('the top bar to show', () => Main.layoutManager.panelBox.visible);
@@ -344,7 +344,7 @@ const tests: Array<[string, () => Promise<void>]> = [
             await press(Clutter.KEY_Return);
             const other = await shownWindow(TEST_APP);
             await waitFor('the test app to have the focus', () => global.display.focus_window === other);
-            await press(Clutter.KEY_HomePage);
+            await press(Clutter.KEY_Menu);
             await waitFor('the test app to minimize', () => other.minimized);
             await sleep(500);
             assert(windowActor(win)?.visible === false, 'the hidden prefs window came back');
@@ -361,7 +361,7 @@ const tests: Array<[string, () => Promise<void>]> = [
                 'the prefs window to come back',
                 () => windowActor(win)?.visible === true && global.display.focus_window === win,
             );
-            await press(Clutter.KEY_MenuKB);
+            await press(Clutter.KEY_HomePage);
             await waitFor('the prefs window to close', () => windowsOf(PREFS_APP).length === 0);
             await waitFor('keyboard focus back on home', focusIsOnHome);
         },
