@@ -26,6 +26,9 @@ const BACK_KEYS: readonly number[] = [Clutter.KEY_Escape, Clutter.KEY_BackSpace]
 /** The setting keys of the remote shortcuts. */
 export type ShortcutKey = 'shortcut-back' | 'shortcut-close' | 'shortcut-home' | 'shortcut-exit';
 
+/** A window with activate() shadowed on the instance while parked. */
+type ActivatableWindow = {activate?: (time: number) => void};
+
 /** Everything that only exists while TV mode runs. */
 interface Running {
     readonly home: TvHome;
@@ -46,6 +49,8 @@ export class TvMode {
     private _running: Running | null = null;
     private _intro: TvIntro | null = null;
     private _syncId = 0;
+    /** Windows hidden by hand on going home (Mutter won't minimize them) -> unmanaged handler id. */
+    private readonly _parked = new Map<Meta.Window, number>();
 
     constructor(settings: Gio.Settings, onExitRequest: () => void) {
         this._settings = settings;
@@ -86,14 +91,34 @@ export class TvMode {
             display,
             display.connect('notify::focus-window', () => {
                 const win = display.focus_window;
-                if (win) this._trackWhenShown(win);
+                if (win && this._parked.has(win)) {
+                    // An app tile was picked (the launch shell is up): that's
+                    // the user bringing it back. Otherwise it's Mutter handing
+                    // the focus to the next window after one was minimized or
+                    // closed, and it doesn't know this one is out of sight.
+                    if (this._running?.shells.launching) this._unpark(win);
+                    else this._refuseFocus(win);
+                } else if (win) {
+                    this._trackWhenShown(win);
+                }
                 this._queueSync();
+            }),
+        );
+        // A hidden window asking to be shown (e.g. the Extensions app when
+        // its preferences are opened again).
+        this._signals.add(
+            display,
+            display.connect('window-demands-attention', (_d, win) => {
+                if (this._parked.has(win)) Main.activateWindow(win);
             }),
         );
 
         // Windows coming and going: hide or show the top bar, and when the
         // last window goes away, put the keyboard on home.
-        this._signals.add(wm, wm.connect('map', queueSync));
+        this._signals.add(
+            wm,
+            wm.connect('map', (_wm, actor) => this._onMap(actor)),
+        );
         this._signals.add(wm, wm.connect('unminimize', queueSync));
         this._signals.add(wm, wm.connect('minimize', queueSync));
         this._signals.add(wm, wm.connect('destroy', queueSync));
@@ -161,6 +186,7 @@ export class TvMode {
         this._animations.restore();
         this._windowButtons.restore();
         running?.shells.destroy();
+        for (const win of [...this._parked.keys()]) this._unpark(win);
     }
 
     // ---- Windows ----
@@ -180,6 +206,30 @@ export class TvMode {
             actor.disconnect(id);
             this._trackWhenShown(win);
         });
+    }
+
+    /**
+     * Every app window that shows up, however it was opened. Windows the
+     * app didn't open from a launch (e.g. this extension's settings, opened
+     * by the shell over D-Bus) come without the token that lets them take
+     * the focus, and may have had no actor yet at window-created: give them
+     * their shell here, and the focus, so keys go to them and not to home.
+     */
+    private _onMap(actor: Meta.WindowActor): void {
+        const running = this._running;
+        const win = actor.get_meta_window();
+        if (running && win && isAppWindow(win) && !win.minimized && !running.shells.isTracked(win)) {
+            running.shells.hideUntilFitted(win);
+            this._trackWhenShown(win);
+            Main.activateWindow(win);
+        }
+        this._queueSync();
+    }
+
+    /** The app window in front on this workspace, if any. */
+    private _frontWindow(): Meta.Window | null {
+        const windows = global.display.sort_windows_by_stacking(this._visibleWindows());
+        return windows[windows.length - 1] ?? null;
     }
 
     private _trackWhenShown(win: Meta.Window): void {
@@ -204,7 +254,57 @@ export class TvMode {
     /** App windows the user can currently see on this workspace. */
     private _visibleWindows(): Meta.Window[] {
         const ws = global.workspace_manager.get_active_workspace();
-        return ws.list_windows().filter(w => isAppWindow(w) && !w.minimized);
+        return ws.list_windows().filter(w => isAppWindow(w) && !w.minimized && !this._parked.has(w));
+    }
+
+    /**
+     * Out of sight for home. Mutter won't minimize dialogs, and some apps'
+     * main window is one (e.g. the Extensions app's preferences): those are
+     * "parked" instead, their actor hidden by hand and the focus taken away.
+     * Mutter still counts them as shown and may give them the focus on its
+     * own; that is refused (see the focus handler). What brings them back is
+     * activating them on purpose (Open Apps tile, Back: Main.activateWindow
+     * calls the activate() patched here), or an app tile.
+     */
+    private _minimize(win: Meta.Window): void {
+        if (win.can_minimize()) {
+            win.minimize();
+            return;
+        }
+        const actor = win.get_compositor_private();
+        if (!(actor instanceof Meta.WindowActor) || this._parked.has(win)) return;
+        actor.hide();
+        this._parked.set(
+            win,
+            win.connect('unmanaged', () => this._parked.delete(win)),
+        );
+        (win as ActivatableWindow).activate = (time: number) => {
+            this._unpark(win);
+            Meta.Window.prototype.activate.call(win, time);
+        };
+        if (global.display.focus_window === win) global.display.unset_input_focus(global.get_current_time());
+    }
+
+    private _unpark(win: Meta.Window): void {
+        const id = this._parked.get(win);
+        if (id === undefined) return;
+        win.disconnect(id);
+        this._parked.delete(win);
+        delete (win as ActivatableWindow).activate;
+        const actor = win.get_compositor_private();
+        if (actor instanceof Meta.WindowActor) actor.show();
+        this._queueSync();
+    }
+
+    /** Take the focus back from a parked window Mutter focused on its own. */
+    private _refuseFocus(win: Meta.Window): void {
+        // Not from inside Mutter's focus change.
+        GLib.idle_add(GLib.PRIORITY_DEFAULT, () => {
+            if (this._parked.has(win) && global.display.focus_window === win)
+                global.display.unset_input_focus(global.get_current_time());
+            this._queueSync();
+            return GLib.SOURCE_REMOVE;
+        });
     }
 
     private _queueSync(): void {
@@ -225,8 +325,13 @@ export class TvMode {
             this._panel.setHidden(appShown);
             // Don't pull the focus out of a menu or popup that holds a grab;
             // when it closes, the focus moves and this runs again.
-            if (!appShown && global.stage.get_grab_actor() === null && !running.home.hasFocus())
-                running.home.focusDefault();
+            if (global.stage.get_grab_actor() === null) {
+                if (!appShown && !running.home.hasFocus()) running.home.focusDefault();
+                // An app is in front but the keys still go to the (hidden)
+                // home: hand them to the app.
+                const front = this._frontWindow();
+                if (front && !running.shells.launching && running.home.hasFocus()) Main.activateWindow(front);
+            }
             return GLib.SOURCE_REMOVE;
         });
     }
@@ -242,7 +347,7 @@ export class TvMode {
         if (!running) return;
         running.shells.endLaunch();
         const front = global.display.focus_window;
-        for (const win of this._visibleWindows()) win.minimize();
+        for (const win of this._visibleWindows()) this._minimize(win);
         if (front && isAppWindow(front)) running.home.focusWindow(front);
         else running.home.focusDefault();
     }
@@ -274,6 +379,13 @@ export class TvMode {
             if (!this._focusLost(running)) return Clutter.EVENT_PROPAGATE;
             running.home.focusDefault();
             if (BACK_KEYS.includes(symbol)) this._resume();
+            return Clutter.EVENT_STOP;
+        }
+        // An app is in front: home is hidden behind it, so the key must not
+        // move around the app list. Give the app the focus instead.
+        const front = this._frontWindow();
+        if (front && !running.shells.launching) {
+            Main.activateWindow(front);
             return Clutter.EVENT_STOP;
         }
         // An app is starting (black shell, home hidden): Back cancels it,

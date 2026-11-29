@@ -129,6 +129,12 @@ export class TvHome {
         signals.add(this._favorites, this._favorites.connect('changed', invalidate));
         // Open apps row: windows coming and going (closing is watched per tile).
         signals.add(global.display, global.display.connect('window-created', invalidate));
+        // A window often isn't matched to its app yet when created (and one
+        // that never takes the focus gives no other reason to look again):
+        // also when it shows up, and when the app it belongs to is known.
+        signals.add(global.window_manager, global.window_manager.connect('map', invalidate));
+        const tracker = Shell.WindowTracker.get_default();
+        signals.add(tracker, tracker.connect('tracked-windows-changed', invalidate));
         // ...and their most-recently-used order.
         signals.add(global.display, global.display.connect('notify::focus-window', invalidate));
         signals.add(Main.layoutManager, Main.layoutManager.connect('monitors-changed', relayout));

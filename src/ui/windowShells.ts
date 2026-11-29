@@ -199,6 +199,11 @@ export class WindowShells {
         return this._pending.has(win);
     }
 
+    /** True once a window has its shell (see track). */
+    isTracked(win: Meta.Window): boolean {
+        return this._shells.has(win);
+    }
+
     private _reveal(win: Meta.Window): void {
         const pending = this._pending.get(win);
         if (!pending) return;

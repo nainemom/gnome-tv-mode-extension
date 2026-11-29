@@ -12,9 +12,20 @@ import {
 } from '../lib/exec.js';
 import {DesktopAppInfo} from './compat.js';
 
-/** Regular app windows (no dialogs, popups, or skip-taskbar windows). */
+/**
+ * Dialogs with no parent window are an app's main window in all but name:
+ * GNOME's Extensions app shows extension preferences that way (a modal
+ * dialog whose parent is the shell, not a window).
+ */
+const APP_WINDOW_TYPES: readonly Meta.WindowType[] = [
+    Meta.WindowType.NORMAL,
+    Meta.WindowType.DIALOG,
+    Meta.WindowType.MODAL_DIALOG,
+];
+
+/** Regular app windows (no child dialogs, popups, or skip-taskbar windows). */
 export function isAppWindow(win: Meta.Window): boolean {
-    return win.get_window_type() === Meta.WindowType.NORMAL && !win.get_transient_for() && !win.skip_taskbar;
+    return APP_WINDOW_TYPES.includes(win.get_window_type()) && !win.get_transient_for() && !win.skip_taskbar;
 }
 
 const MAX_SCRIPT_SIZE = 64 * 1024;

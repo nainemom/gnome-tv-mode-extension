@@ -152,6 +152,14 @@ async function shownWindow(appId: string): Promise<Meta.Window> {
     return win;
 }
 
+/** True when the window has its black backdrop right below it. */
+function hasBackdrop(win: Meta.Window): boolean {
+    const actor = windowActor(win);
+    const siblings = actor?.get_parent()?.get_children() ?? [];
+    const below = actor ? siblings[siblings.indexOf(actor) - 1] : undefined;
+    return below !== undefined && hasClass(below, 'tvmode-window-shell');
+}
+
 async function closeAll(appId: string): Promise<void> {
     for (const win of windowsOf(appId)) win.delete(global.get_current_time());
     await waitFor(`${appId} to close`, () => windowsOf(appId).length === 0);
@@ -225,15 +233,7 @@ const tests: Array<[string, () => Promise<void>]> = [
                 const frame = win.get_frame_rect();
                 return frame.width === area.width && frame.height === area.height;
             });
-            const actor = windowActor(win);
-            assert(actor !== null, 'window has no actor');
-            const below = actor.get_parent()?.get_children();
-            const index = below?.indexOf(actor) ?? -1;
-            const backdrop = below?.[index - 1];
-            assert(
-                backdrop !== undefined && hasClass(backdrop, 'tvmode-window-shell'),
-                'no black backdrop below the window',
-            );
+            assert(hasBackdrop(win), 'no black backdrop below the window');
             await waitFor('the top bar to hide', () => !Main.layoutManager.panelBox.visible);
         },
     ],
@@ -291,14 +291,69 @@ const tests: Array<[string, () => Promise<void>]> = [
         },
     ],
     [
-        'preferences open in the Extensions app',
+        'preferences open in the Extensions app, in front with the keyboard',
         async () => {
+            // Opened by the shell over D-Bus, not launched from a tile: the
+            // window comes without the token that lets it take the focus.
+            await waitFor('keyboard focus on home', focusIsOnHome);
             Main.extensionManager.openExtensionPrefs(UUID, '', {});
             const win = await shownWindow(PREFS_APP);
             assert(win.get_title() === 'TV Mode', `prefs window is titled '${win.get_title()}'`);
+            await waitFor('the prefs window to have the focus', () => global.display.focus_window === win);
+            await waitFor('a black backdrop below the prefs window', () => hasBackdrop(win));
+            await waitFor('the top bar to hide', () => !Main.layoutManager.panelBox.visible);
+            // Arrow keys belong to the app now, not to the hidden home.
+            await press(Clutter.KEY_Right);
+            assert(!focusIsOnHome(), 'an arrow key moved the focus around home');
+            assert(global.display.focus_window === win, 'the prefs window lost the focus');
+            await waitFor('the prefs window in Open Apps', () => tile('TV Mode', 'tvmode-window-tile'));
             // Errors building the page are logged (and fail the run).
             await sleep(1000);
-            await closeAll(PREFS_APP);
+        },
+    ],
+    [
+        'remote shortcuts work on the preferences window',
+        async () => {
+            const [win] = windowsOf(PREFS_APP);
+            assert(win !== undefined, 'the prefs window is not open');
+            await press(Clutter.KEY_Shift_L, Clutter.KEY_Insert);
+            // Mutter won't minimize a dialog: TV mode hides it instead.
+            await waitFor('the prefs window to hide', () => windowActor(win)?.visible === false);
+            await waitFor('the top bar to show', () => Main.layoutManager.panelBox.visible);
+            // Still an open app: listed in Open Apps, with the keyboard on it.
+            await waitFor('keyboard focus on the prefs window tile', () => {
+                const focus = global.stage.key_focus;
+                const prefsTile = tile('TV Mode', 'tvmode-window-tile');
+                return focusIsOnHome() && prefsTile !== null && focus === prefsTile;
+            });
+
+            // Another app, opened and sent home too: Mutter hands the focus
+            // to the next window, the hidden prefs. Home must stay.
+            const appTile = await waitFor('the test app tile', () => tile('TV Test App'));
+            appTile.grab_key_focus();
+            await press(Clutter.KEY_Return);
+            const other = await shownWindow(TEST_APP);
+            await waitFor('the test app to have the focus', () => global.display.focus_window === other);
+            await press(Clutter.KEY_Shift_L, Clutter.KEY_Insert);
+            await waitFor('the test app to minimize', () => other.minimized);
+            await sleep(500);
+            assert(windowActor(win)?.visible === false, 'the hidden prefs window came back');
+            assert(global.display.focus_window !== win, 'the hidden prefs window has the focus');
+            await waitFor('keyboard focus on home', focusIsOnHome);
+            // Same when that app closes.
+            await closeAll(TEST_APP);
+            await sleep(500);
+            assert(windowActor(win)?.visible === false, 'the hidden prefs window came back on close');
+            await waitFor('keyboard focus on home', focusIsOnHome);
+
+            await press(Clutter.KEY_Escape);
+            await waitFor(
+                'the prefs window to come back',
+                () => windowActor(win)?.visible === true && global.display.focus_window === win,
+            );
+            await press(Clutter.KEY_Home);
+            await waitFor('the prefs window to close', () => windowsOf(PREFS_APP).length === 0);
+            await waitFor('keyboard focus back on home', focusIsOnHome);
         },
     ],
     [
