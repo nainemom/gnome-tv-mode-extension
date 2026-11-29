@@ -14,6 +14,7 @@ import {TvHome} from './home.js';
 import {TvIntro} from './intro.js';
 import {SignalTracker} from './signals.js';
 import {
+    CursorHider,
     KeybindingFreer,
     OverviewBlocker,
     PanelTweaks,
@@ -45,6 +46,7 @@ export class TvMode {
     private readonly _panel = new PanelTweaks();
     private readonly _overview = new OverviewBlocker();
     private readonly _animations = new WindowAnimationBlocker();
+    private readonly _cursor = new CursorHider();
     private readonly _windowButtons: WindowButtonsHider;
     private readonly _keybindings: KeybindingFreer;
     /** Accelerator action -> handler. */
@@ -68,6 +70,7 @@ export class TvMode {
         this._panel.apply();
         this._overview.apply();
         this._animations.apply();
+        this._cursor.apply();
         this._windowButtons.apply();
         const shells = new WindowShells(() => this._queueSync());
         const home = new TvHome(this._settings, () => {
@@ -188,6 +191,7 @@ export class TvMode {
         this._panel.restore();
         this._overview.restore();
         this._animations.restore();
+        this._cursor.restore();
         this._windowButtons.restore();
         running?.shells.destroy();
         for (const win of [...this._parked.keys()]) this._unpark(win);

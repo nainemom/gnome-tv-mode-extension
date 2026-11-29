@@ -60,3 +60,21 @@ export const DesktopAppInfo: typeof GioUnix.DesktopAppInfo =
  * PRIMARY/MIDDLE/SECONDARY since; the numbers are the same.
  */
 export const ALL_MOUSE_BUTTONS = (1 | 2 | 4) as St.ButtonMask;
+
+/** Meta.CursorTracker's visibility API before GNOME 48. */
+interface CursorTrackerBefore48 {
+    set_pointer_visible(visible: boolean): void;
+}
+
+/**
+ * Hide or show the mouse pointer. GNOME 48 replaced
+ * set_pointer_visible() with inhibit/uninhibit_cursor_visibility().
+ */
+export function setPointerHidden(tracker: Meta.CursorTracker, hidden: boolean): void {
+    if (typeof tracker.inhibit_cursor_visibility === 'function') {
+        if (hidden) tracker.inhibit_cursor_visibility();
+        else tracker.uninhibit_cursor_visibility();
+    } else {
+        (tracker as unknown as CursorTrackerBefore48).set_pointer_visible(!hidden);
+    }
+}
