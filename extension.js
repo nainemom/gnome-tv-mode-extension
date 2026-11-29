@@ -712,7 +712,7 @@ class TvHome {
         // Horizontal wheel/touchpad scrolls the row; vertical goes to the page.
         scrollView.connect('scroll-event', (_a, event) => this._onRowScroll(scrollView, event));
         // Draw tiles into the row's side padding (clipping happens at the
-        // scroll view's edge instead), so the edge fade lands on the tiles.
+        // scroll view's edge instead), so tiles reach the screen edge.
         const box = new St.BoxLayout({style_class: 'tvmode-row', clip_to_view: false});
         scrollView.child = box;
         section.add_child(scrollView);

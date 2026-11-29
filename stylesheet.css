@@ -1,8 +1,7 @@
 /* TV mode home screen. The top bar and menus use GNOME Shell's own styles. */
 
-.tvmode-home-scroll {
-  -st-vfade-offset: 64px;
-}
+/* No -st-vfade-offset/-st-hfade-offset on the scroll views: the fade
+ * effect leaves stale pixels at the screen edges while scrolling. */
 
 .tvmode-rows {
   padding: 8px 0 0 0;
@@ -17,11 +16,6 @@
   font-size: 14pt;
   font-weight: bold;
   padding: 0 64px;
-}
-
-/* Row horizontal scroll view */
-.tvmode-row-scroll {
-  -st-hfade-offset: 64px;
 }
 
 .tvmode-row {
