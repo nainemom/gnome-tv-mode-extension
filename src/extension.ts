@@ -1,6 +1,6 @@
 /* extension.ts
  *
- * SPDX-License-Identifier: GPL-2.0-or-later
+ * SPDX-License-Identifier: MIT
  *
  * TV Mode
  *  - Every app window is forced to its biggest size (maximized, or as big
