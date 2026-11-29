@@ -112,6 +112,114 @@ function isAppWindow(win) {
 }
 
 /**
+ * Electron (Chromium) apps such as Slack, VS Code or Discord run as native
+ * Wayland apps and draw their own title bar (title and a close button);
+ * nothing outside the app can take it away. Chromium's
+ * WaylandWindowDecorations feature turns it off, but only as a flag given
+ * when the app starts, so apps launched from home get it (launchApp).
+ */
+const ELECTRON_NO_TITLE_BAR = '--disable-features=WaylandWindowDecorations';
+// Files every Electron/Chromium build ships next to its executable.
+const CHROMIUM_MARKERS = ['chrome_100_percent.pak', 'v8_context_snapshot.bin'];
+const MAX_SCRIPT_SIZE = 64 * 1024;
+const electronApps = new Map(); // app id -> bool
+
+// A program name or path, with symlinks followed (/usr/bin/slack ->
+// /usr/lib/slack/slack).
+function resolveProgram(program) {
+    let path = GLib.path_is_absolute(program) ? program : GLib.find_program_in_path(program);
+    for (let i = 0; path && i < 16; i++) {
+        let target;
+        try {
+            target = GLib.file_read_link(path);
+        } catch {
+            break; // not a symlink
+        }
+        path = GLib.canonicalize_filename(target, GLib.path_get_dirname(path));
+    }
+    return path;
+}
+
+function isChromiumDir(dir) {
+    return CHROMIUM_MARKERS.some(name =>
+        GLib.file_test(GLib.build_filenamev([dir, name]), GLib.FileTest.EXISTS));
+}
+
+function isElectronProgram(program, followScripts = true) {
+    const path = resolveProgram(program);
+    if (!path || !GLib.file_test(path, GLib.FileTest.IS_REGULAR))
+        return false;
+    if (isChromiumDir(GLib.path_get_dirname(path)))
+        return true;
+    if (!followScripts)
+        return false;
+
+    // A launcher script (like /usr/bin/code): check the paths it mentions.
+    try {
+        const file = Gio.File.new_for_path(path);
+        if (file.query_info('standard::size', 0, null).get_size() > MAX_SCRIPT_SIZE)
+            return false;
+        const [, bytes] = file.load_contents(null);
+        const text = new TextDecoder().decode(bytes);
+        if (!text.startsWith('#!'))
+            return false;
+        for (const [candidate] of text.matchAll(/\/[\w.+/-]+/g)) {
+            if (GLib.file_test(candidate, GLib.FileTest.IS_DIR)
+                ? isChromiumDir(candidate)
+                : isElectronProgram(candidate, false))
+                return true;
+        }
+    } catch {
+    }
+    return false;
+}
+
+// Where the program ends in a desktop file's Exec line (after an
+// `env VAR=value ...` prefix), and what the program is.
+function findExecProgram(exec) {
+    let sawEnv = false;
+    for (const match of exec.matchAll(/"(?:\\.|[^"\\])*"|\S+/g)) {
+        const token = match[0];
+        if (!sawEnv && (token === 'env' || token.endsWith('/env'))) {
+            sawEnv = true;
+            continue;
+        }
+        if (sawEnv && !token.startsWith('"') && token.includes('='))
+            continue;
+        const program = token.startsWith('"') ? token.slice(1, -1).replace(/\\(.)/g, '$1') : token;
+        return {program, end: match.index + token.length};
+    }
+    return null;
+}
+
+// Start an app (or bring it up when already running). Electron apps that
+// aren't running yet are started with their title bar turned off.
+function launchApp(app) {
+    const info = app.get_app_info();
+    try {
+        if (app.state === Shell.AppState.STOPPED && info?.get_filename()) {
+            const exec = info.get_string('Exec') ?? '';
+            const found = findExecProgram(exec);
+            const id = app.get_id();
+            if (found && !electronApps.has(id))
+                electronApps.set(id, isElectronProgram(found.program));
+            if (found && electronApps.get(id)) {
+                const keyfile = new GLib.KeyFile();
+                keyfile.load_from_file(info.get_filename(), GLib.KeyFileFlags.NONE);
+                keyfile.set_string('Desktop Entry', 'Exec',
+                    `${exec.slice(0, found.end)} ${ELECTRON_NO_TITLE_BAR}${exec.slice(found.end)}`);
+                Gio.DesktopAppInfo.new_from_keyfile(keyfile)
+                    .launch([], global.create_app_launch_context(0, -1));
+                return;
+            }
+        }
+    } catch (e) {
+        console.warn(`[tvmode] could not start ${app.get_id()} without its title bar: ${e.message}`);
+    }
+    app.activate();
+}
+
+/**
  * A tall app tile: icon and name. Click/Enter opens the app (or brings it back), middle click opens
  * a new window, right click / Menu key / holding Enter shows GNOME's app menu.
  *
@@ -382,7 +490,7 @@ class TvTile extends St.Button {
         else if (this.window)
             Main.activateWindow(this.window);
         else
-            this.app.activate();
+            launchApp(this.app);
     }
 
     popupMenu(focusItem = true) {
