@@ -9,7 +9,7 @@ import type Meta from 'gi://Meta';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
 import {withoutAccelerators} from '../lib/accelerator.js';
-import {setPointerHidden} from './compat.js';
+import {cursorTracker, setPointerHidden} from './compat.js';
 
 /**
  * Bigger top bar with the clock at the left end and no Activities
@@ -275,7 +275,7 @@ export class CursorHider {
     private _idleMs = 0;
 
     apply(): void {
-        this._tracker = global.backend.get_cursor_tracker();
+        this._tracker = cursorTracker();
         this._last = this._pointerState();
         this._idleMs = 0;
         this._pollId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, CURSOR_POLL_MS, () => {

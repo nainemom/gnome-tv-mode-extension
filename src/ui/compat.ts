@@ -61,6 +61,22 @@ export const DesktopAppInfo: typeof GioUnix.DesktopAppInfo =
  */
 export const ALL_MOUSE_BUTTONS = (1 | 2 | 4) as St.ButtonMask;
 
+/** Meta.CursorTracker's lookup before GNOME 47 (mutter 46). */
+interface CursorTrackerStaticBefore47 {
+    get_for_display(display: Meta.Display): Meta.CursorTracker;
+}
+
+/**
+ * The pointer's cursor tracker. GNOME 47 moved it to
+ * Meta.Backend.get_cursor_tracker(); before that it was
+ * Meta.CursorTracker.get_for_display().
+ */
+export function cursorTracker(): Meta.CursorTracker {
+    const backend = global.backend as Partial<Meta.Backend>;
+    if (typeof backend.get_cursor_tracker === 'function') return backend.get_cursor_tracker();
+    return (Meta.CursorTracker as unknown as CursorTrackerStaticBefore47).get_for_display(global.display);
+}
+
 /** Meta.CursorTracker's visibility API before GNOME 48. */
 interface CursorTrackerBefore48 {
     set_pointer_visible(visible: boolean): void;
