@@ -9,7 +9,7 @@ import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import {withoutAccelerators} from '../lib/accelerator.js';
 
 /**
- * Bigger top bar with the clock at the right end and no Activities
+ * Bigger top bar with the clock at the left end and no Activities
  * (workspace indicator) button. It keeps no band of the screen free for
  * itself (no strut), so maximized apps always get the whole screen, even
  * the ones that open maximized on their own. While an app is on screen the
@@ -38,13 +38,13 @@ export class PanelTweaks {
         if (Main.sessionMode.isLocked) return;
         const clock = Main.panel.statusArea.dateMenu?.container;
         const parent = clock?.get_parent();
-        if (!clock || !parent || parent === Main.panel._rightBox) return;
+        if (!clock || !parent || parent === Main.panel._leftBox) return;
         if (!this._clockParent) {
             this._clockParent = parent;
             this._clockIndex = parent.get_children().indexOf(clock);
         }
         parent.remove_child(clock);
-        Main.panel._rightBox.add_child(clock);
+        Main.panel._leftBox.insert_child_at_index(clock, 0);
     }
 
     /**
@@ -69,8 +69,8 @@ export class PanelTweaks {
         Main.panel.remove_style_class_name('tvmode-panel');
         Main.panel.statusArea.activities?.container.show();
         const clock = Main.panel.statusArea.dateMenu?.container;
-        if (clock && this._clockParent && clock.get_parent() === Main.panel._rightBox) {
-            Main.panel._rightBox.remove_child(clock);
+        if (clock && this._clockParent && clock.get_parent() === Main.panel._leftBox) {
+            Main.panel._leftBox.remove_child(clock);
             this._clockParent.insert_child_at_index(clock, this._clockIndex);
         }
         this._clockParent = null;

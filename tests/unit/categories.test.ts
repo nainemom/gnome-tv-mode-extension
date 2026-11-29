@@ -30,11 +30,12 @@ describe('groupByCategory', () => {
 
     it('matches any of a row’s categories', () => {
         expect(names('Media')).toEqual(['Totem', 'GIMP']);
-        expect(names('Productivity')).toEqual(['Builder']);
+        expect(names('Productivity & Tools')).toEqual(['Builder', 'Settings', 'Weird', 'None']);
     });
 
     it('puts apps matching no row in the last row, keeping their order', () => {
-        expect(names('System & Tools')).toEqual(['Settings', 'Weird', 'None']);
+        const last = rows.at(-1)?.map(app => app.name);
+        expect(last?.slice(-2)).toEqual(['Weird', 'None']);
     });
 
     it('does not match a category by prefix', () => {

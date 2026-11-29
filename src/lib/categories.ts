@@ -13,8 +13,10 @@ export const CATEGORY_ROWS: readonly CategoryRow[] = [
     {title: 'Games', categories: ['Game']},
     {title: 'Media', categories: ['AudioVideo', 'Audio', 'Video', 'Graphics']},
     {title: 'Internet', categories: ['Network']},
-    {title: 'Productivity', categories: ['Office', 'Development', 'Education', 'Science']},
-    {title: 'System & Tools', categories: ['Utility', 'System', 'Settings']},
+    {
+        title: 'Productivity & Tools',
+        categories: ['Office', 'Development', 'Education', 'Science', 'Utility', 'System', 'Settings'],
+    },
 ];
 
 /**

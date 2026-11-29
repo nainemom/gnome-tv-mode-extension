@@ -2,7 +2,7 @@
  *
  * SPDX-License-Identifier: GPL-2.0-or-later
  *
- * Settings window: intro text, wallpaper look and remote shortcuts.
+ * Settings window: intro text and remote shortcuts.
  */
 import Adw from 'gi://Adw';
 import Gdk from 'gi://Gdk';
@@ -124,29 +124,6 @@ export default class TvModePreferences extends ExtensionPreferences {
         settings.bind('intro-text', introText, 'text', Gio.SettingsBindFlags.DEFAULT);
         introGroup.add(introText);
         page.add(introGroup);
-
-        const homeGroup = new Adw.PreferencesGroup({title: _('Home screen')});
-        const blurRow = new Adw.SpinRow({
-            title: _('Wallpaper blur'),
-            subtitle: _('Blur radius in pixels, 0 turns it off'),
-            adjustment: new Gtk.Adjustment({lower: 0, upper: 100, step_increment: 5, page_increment: 10}),
-        });
-        settings.bind('wallpaper-blur', blurRow, 'value', Gio.SettingsBindFlags.DEFAULT);
-        homeGroup.add(blurRow);
-        const grayRow = new Adw.SwitchRow({
-            title: _('Black and white wallpaper'),
-            subtitle: _('Show the wallpaper without its colors'),
-        });
-        settings.bind('wallpaper-grayscale', grayRow, 'active', Gio.SettingsBindFlags.DEFAULT);
-        homeGroup.add(grayRow);
-        const dimRow = new Adw.SpinRow({
-            title: _('Wallpaper dimming'),
-            subtitle: _('How much darker, in percent; 0 turns it off'),
-            adjustment: new Gtk.Adjustment({lower: 0, upper: 100, step_increment: 5, page_increment: 10}),
-        });
-        settings.bind('wallpaper-dim', dimRow, 'value', Gio.SettingsBindFlags.DEFAULT);
-        homeGroup.add(dimRow);
-        page.add(homeGroup);
 
         const group = new Adw.PreferencesGroup({
             title: _('Remote shortcuts'),

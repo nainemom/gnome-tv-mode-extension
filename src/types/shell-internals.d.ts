@@ -5,6 +5,8 @@ import type St from 'gi://St';
 
 declare module '@girs/gnome-shell/ui/panel' {
     interface Panel {
+        /** The top bar's left side: Activities (hidden by TV mode), the clock. */
+        _leftBox: St.BoxLayout;
         /** The top bar's right side: status icons, quick settings. */
         _rightBox: St.BoxLayout;
     }

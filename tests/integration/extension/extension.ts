@@ -226,7 +226,7 @@ const tests: Array<[string, () => Promise<void>]> = [
             );
             assert(section !== undefined, 'tile is in no section');
             assert(labelText(section)[0] === 'Games', `tile is in '${labelText(section)[0]}', not Games`);
-            assert(tile('TV Fixed Size App') !== null, 'the System & Tools app is missing');
+            assert(tile('TV Fixed Size App') !== null, 'the Productivity & Tools app is missing');
             await waitFor('keyboard focus on home', focusIsOnHome);
         },
     ],

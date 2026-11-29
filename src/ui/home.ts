@@ -4,11 +4,12 @@
  * exactly when no window covers it, and never hides windows itself.
  *
  * Rows of app tiles:
- *   row 1: the top bar (status icons + clock, right aligned)
+ *   row 1: the top bar (clock on the left, status icons on the right)
+ *   top half: the wallpaper, sharp and in color (heroWallpaper.ts)
  *   row 2: open apps (one tile per window, from all workspaces), if any;
  *          untitled
  *   row 3: pinned (the apps pinned to GNOME's dash, in the dash's order),
- *          drawn as bigger tiles
+ *          drawn as bigger tiles; untitled
  *   then one row per app category (Games, Media, Internet, ...)
  *   last: hidden apps ("Hide" in a tile's menu; "Unhide" brings them back),
  *         only shown while the keyboard is on it (Down from the last row)
@@ -30,13 +31,19 @@ import {scrollBy, scrollTarget} from '../lib/geometry.js';
 import {closestIndex, nextRow, stepInRow} from '../lib/navigation.js';
 import {isAppWindow} from './apps.js';
 import {verticalBox} from './compat.js';
+import {HeroWallpaper} from './heroWallpaper.js';
 import {SignalTracker} from './signals.js';
 import {ACTIVATE_KEYS, type TileSize, TvTile} from './tile.js';
 
 const SCROLL_TIME = 200;
 const ROW_SNAP_OFFSET = 40;
 // Where the rows start, as a fraction of the screen height.
-const ROWS_TOP = 0.33;
+const ROWS_TOP = 0.5;
+// The wallpaper behind the rows: blurred by this radius (pixels), mostly
+// drained of color (0-1) and darkened (0-1).
+const WALLPAPER_BLUR = 30;
+const WALLPAPER_GRAY = 0.7;
+const WALLPAPER_DARKEN = 0.3;
 const BLUR_EFFECT = 'tvmode-wallpaper-blur';
 const GRAY_EFFECT = 'tvmode-wallpaper-gray';
 const DIM_EFFECT = 'tvmode-wallpaper-dim';
@@ -98,6 +105,7 @@ export class TvHome {
     private readonly _list: St.BoxLayout;
     private readonly _signals = new SignalTracker();
     private readonly _topSpace = new St.Widget();
+    private readonly _hero = new HeroWallpaper();
     private _rows: Row[] = [];
     /** The last focused tile: its row key and focusId. */
     private _lastFocus: {row: string; id: string} | null = null;
@@ -127,6 +135,7 @@ export class TvHome {
         this._scrollView.child = this._list;
         this.actor.add_child(this._scrollView);
         this._bgGroup.add_child(this.actor);
+        this._bgGroup.insert_child_below(this._hero.actor, this.actor);
 
         const invalidate = (): void => this._invalidate();
         const relayout = (): void => this._relayout();
@@ -146,25 +155,25 @@ export class TvHome {
         signals.add(global.display, global.display.connect('notify::focus-window', invalidate));
         signals.add(Main.layoutManager, Main.layoutManager.connect('monitors-changed', relayout));
         signals.add(Main.panel, Main.panel.connect('notify::height', relayout));
+        // The sharp wallpaper fades away as the rows scroll up over it.
+        const vadjustment = this._scrollView.vadjustment;
+        signals.add(
+            vadjustment,
+            vadjustment.connect('notify::value', () =>
+                this._hero.setScrolled(vadjustment.value, this._topSpace.height),
+            ),
+        );
         // New wallpaper actors get added on top; stay above them.
         signals.add(
             this._bgGroup,
             this._bgGroup.connect('child-added', (_group, child) => {
-                if (child !== this.actor) {
+                if (child !== this.actor && child !== this._hero.actor) {
+                    this._bgGroup.set_child_above_sibling(this._hero.actor, null);
                     this._bgGroup.set_child_above_sibling(this.actor, null);
-                    this._styleWallpaper(child);
+                    this._blurWallpaper(child);
                 }
             }),
         );
-        signals.add(
-            this._settings,
-            this._settings.connect('changed::wallpaper-blur', () => this._syncWallpaper()),
-        );
-        for (const key of ['wallpaper-grayscale', 'wallpaper-dim'])
-            signals.add(
-                this._settings,
-                this._settings.connect(`changed::${key}`, () => this._syncWallpaper()),
-            );
         signals.add(this._settings, this._settings.connect('changed::hidden-apps', invalidate));
         // Put rows shown only while focused away once the keyboard moves on
         // within home (not when it goes to the tile's menu or an app).
@@ -178,7 +187,7 @@ export class TvHome {
                 }
             }),
         );
-        this._syncWallpaper();
+        this._blurWallpapers();
 
         this._relayout();
         this._rebuild();
@@ -186,6 +195,7 @@ export class TvHome {
 
     destroy(): void {
         this._signals.disconnectAll();
+        this._hero.destroy();
         if (this._rebuildId) GLib.source_remove(this._rebuildId);
         this._rebuildId = 0;
         for (const child of this._bgGroup.get_children()) {
@@ -194,50 +204,23 @@ export class TvHome {
         this.actor.destroy();
     }
 
-    /** Style every wallpaper actor (one per monitor). */
-    private _syncWallpaper(): void {
+    /** Blur, gray and darken every wallpaper actor (one per monitor). */
+    private _blurWallpapers(): void {
         for (const child of this._bgGroup.get_children()) {
-            if (child !== this.actor) this._styleWallpaper(child);
+            if (child !== this.actor && child !== this._hero.actor) this._blurWallpaper(child);
         }
-    }
-
-    /** Black and white, darker and blurred, as configured. */
-    private _styleWallpaper(actor: Clutter.Actor): void {
-        const gray = this._settings.get_boolean('wallpaper-grayscale');
-        const hasGray = actor.get_effect(GRAY_EFFECT) !== null;
-        if (gray && !hasGray)
-            actor.add_effect_with_name(GRAY_EFFECT, new Clutter.DesaturateEffect({factor: 1}));
-        else if (!gray && hasGray) actor.remove_effect_by_name(GRAY_EFFECT);
-
-        const dim = this._settings.get_int('wallpaper-dim') / 100;
-        const current = actor.get_effect(DIM_EFFECT);
-        if (dim <= 0) {
-            if (current) actor.remove_effect(current);
-        } else {
-            let effect = current instanceof Clutter.BrightnessContrastEffect ? current : null;
-            if (!effect) {
-                effect = new Clutter.BrightnessContrastEffect();
-                actor.add_effect_with_name(DIM_EFFECT, effect);
-            }
-            effect.set_brightness(-dim);
-        }
-
-        this._blurWallpaper(actor);
     }
 
     private _blurWallpaper(actor: Clutter.Actor): void {
-        const radius = this._settings.get_int('wallpaper-blur');
-        const current = actor.get_effect(BLUR_EFFECT);
-        if (radius <= 0) {
-            if (current) actor.remove_effect(current);
-            return;
-        }
-        let effect = current instanceof Shell.BlurEffect ? current : null;
-        if (!effect) {
-            effect = new Shell.BlurEffect({mode: Shell.BlurMode.ACTOR});
-            actor.add_effect_with_name(BLUR_EFFECT, effect);
-        }
-        effect.radius = radius;
+        if (actor.get_effect(BLUR_EFFECT)) return;
+        actor.add_effect_with_name(
+            BLUR_EFFECT,
+            new Shell.BlurEffect({mode: Shell.BlurMode.ACTOR, radius: WALLPAPER_BLUR}),
+        );
+        actor.add_effect_with_name(GRAY_EFFECT, new Clutter.DesaturateEffect({factor: WALLPAPER_GRAY}));
+        const dim = new Clutter.BrightnessContrastEffect();
+        dim.set_brightness(-WALLPAPER_DARKEN);
+        actor.add_effect_with_name(DIM_EFFECT, dim);
     }
 
     /** Cover the primary monitor, leaving room for the top bar (row 1). */
@@ -248,13 +231,14 @@ export class TvHome {
         this.actor.set_size(monitor.width, monitor.height);
         const scale = St.ThemeContext.get_for_stage(global.stage).scale_factor;
         this.actor.style = `padding-top: ${Math.round(Main.panel.height / scale)}px;`;
+        this._hero.relayout(ROWS_TOP);
         this._syncTopSpace();
     }
 
     /**
-     * The rows start a third of the way down the screen. The space above is
-     * part of the scrolled list (a spacer, not padding: see stylesheet.css),
-     * so the rows scroll up into it.
+     * The rows start halfway down the screen. The space above is part of
+     * the scrolled list (a spacer, not padding: see stylesheet.css), so the
+     * rows scroll up into it.
      */
     private _syncTopSpace(): void {
         const monitor = Main.layoutManager.primaryMonitor;
@@ -315,7 +299,7 @@ export class TvHome {
         // No title: the window previews speak for themselves.
         this._addRow('windows', null, windows);
         // The apps pinned to GNOME's dash ("Pin to Dash" in a tile's menu).
-        this._addRow('pinned', _('Pinned'), this._favorites.getFavorites().filter(shown).map(appEntry), {
+        this._addRow('pinned', null, this._favorites.getFavorites().filter(shown).map(appEntry), {
             size: 'large',
         });
 
@@ -475,10 +459,9 @@ export class TvHome {
 
     // ---- Keyboard navigation ----
 
-    /** The top bar's right side (status icons + clock) is the first row. */
+    /** The top bar (clock on the left, status icons on the right) is the first row. */
     private _panelItems(): St.Widget[] {
-        return Main.panel._rightBox
-            .get_children()
+        return [...Main.panel._leftBox.get_children(), ...Main.panel._rightBox.get_children()]
             .filter(container => container.visible)
             .map(container => (container instanceof St.Bin ? container.child : null))
             .filter(
