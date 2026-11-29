@@ -1,0 +1,6 @@
+{
+  "name": "TV Mode test runner",
+  "description": "Tests TV mode from inside GNOME Shell (integration tests only)",
+  "uuid": "tvmode-test-runner@nainemom.github.io",
+  "shell-version": ["46", "47", "48", "49", "50", "51"]
+}

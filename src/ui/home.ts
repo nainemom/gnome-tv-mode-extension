@@ -1,0 +1,424 @@
+/**
+ * The home screen. It lives in GNOME's background group (the wallpaper
+ * layer, which Mutter always keeps below every window), so it is visible
+ * exactly when no window covers it, and never hides windows itself.
+ *
+ * Rows of app tiles:
+ *   row 1: the top bar (status icons + clock, right aligned)
+ *   row 2: open apps (one tile per window, from all workspaces)
+ *   row 3: favorites (via "Add to Favorites" in a tile's menu)
+ *   then one row per app category (Games, Development, ...)
+ */
+import Clutter from 'gi://Clutter';
+import type Gio from 'gi://Gio';
+import GLib from 'gi://GLib';
+import Meta from 'gi://Meta';
+import Shell from 'gi://Shell';
+import St from 'gi://St';
+import {gettext as _} from 'resource:///org/gnome/shell/extensions/extension.js';
+import * as AppFavorites from 'resource:///org/gnome/shell/ui/appFavorites.js';
+import * as Main from 'resource:///org/gnome/shell/ui/main.js';
+import * as PanelMenu from 'resource:///org/gnome/shell/ui/panelMenu.js';
+import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
+
+import {CATEGORY_ROWS, groupByCategory} from '../lib/categories.js';
+import {scrollBy, scrollTarget} from '../lib/geometry.js';
+import {closestIndex, nextRow, stepInRow} from '../lib/navigation.js';
+import {isAppWindow} from './apps.js';
+import {verticalBox} from './compat.js';
+import {SignalTracker} from './signals.js';
+import {ACTIVATE_KEYS, TvTile} from './tile.js';
+
+const SCROLL_TIME = 200;
+const ROW_SNAP_OFFSET = 40;
+const BLUR_EFFECT = 'tvmode-wallpaper-blur';
+
+const ARROWS: ReadonlyMap<number, readonly [dx: number, dy: -1 | 0 | 1]> = new Map([
+    [Clutter.KEY_Up, [0, -1]],
+    [Clutter.KEY_Down, [0, 1]],
+    [Clutter.KEY_Left, [-1, 0]],
+    [Clutter.KEY_Right, [1, 0]],
+]);
+
+/**
+ * Ease an adjustment so [start, end] (plus margin) is in view. Works from
+ * the target of a running animation, so fast key repeats don't drift.
+ */
+function scrollIntoView(adjustment: St.Adjustment, start: number, end: number, margin: number): void {
+    const final: unknown = adjustment.get_transition('value')?.get_interval().peek_final_value();
+    const value = typeof final === 'number' ? final : adjustment.value;
+    const range = {lower: adjustment.lower, upper: adjustment.upper, pageSize: adjustment.page_size};
+    const target = scrollTarget(range, value, start, end, margin);
+    if (target !== value) {
+        adjustment.ease(target, {
+            mode: Clutter.AnimationMode.EASE_OUT_QUAD,
+            duration: SCROLL_TIME,
+        });
+    }
+}
+
+function centerX(actor: Clutter.Actor): number {
+    const [x] = actor.get_transformed_position();
+    const [w] = actor.get_transformed_size();
+    return x + w / 2;
+}
+
+/** A tile's app, and the window when the tile stands for one. */
+interface Entry {
+    readonly app: Shell.App;
+    readonly win: Meta.Window | null;
+}
+
+interface Row {
+    readonly key: string;
+    readonly section: St.BoxLayout;
+    readonly scrollView: St.ScrollView;
+    readonly items: TvTile[];
+}
+
+export class TvHome {
+    readonly actor: St.BoxLayout;
+
+    private readonly _settings: Gio.Settings;
+    private readonly _onLaunch: () => void;
+    private readonly _appSystem = Shell.AppSystem.get_default();
+    private readonly _favorites = AppFavorites.getAppFavorites();
+    private readonly _bgGroup = Main.layoutManager._backgroundGroup;
+    private readonly _scrollView: St.ScrollView;
+    private readonly _list: St.BoxLayout;
+    private readonly _signals = new SignalTracker();
+    private _rows: Row[] = [];
+    /** The last focused tile: its row key and focusId. */
+    private _lastFocus: {row: string; id: string} | null = null;
+    private _rebuildId = 0;
+
+    constructor(settings: Gio.Settings, onLaunch: () => void) {
+        this._settings = settings;
+        this._onLaunch = onLaunch;
+
+        this.actor = new St.BoxLayout({
+            ...verticalBox(),
+            style_class: 'tvmode-home',
+            reactive: true,
+        });
+        this._scrollView = new St.ScrollView({
+            style_class: 'tvmode-home-scroll',
+            hscrollbar_policy: St.PolicyType.NEVER,
+            vscrollbar_policy: St.PolicyType.EXTERNAL,
+            x_expand: true,
+            y_expand: true,
+        });
+        this._list = new St.BoxLayout({
+            ...verticalBox(),
+            style_class: 'tvmode-rows',
+            x_expand: true,
+        });
+        this._scrollView.child = this._list;
+        this.actor.add_child(this._scrollView);
+        this._bgGroup.add_child(this.actor);
+
+        const invalidate = (): void => this._invalidate();
+        const relayout = (): void => this._relayout();
+        const signals = this._signals;
+        signals.add(this._appSystem, this._appSystem.connect('installed-changed', invalidate));
+        signals.add(this._appSystem, this._appSystem.connect('app-state-changed', invalidate));
+        signals.add(this._favorites, this._favorites.connect('changed', invalidate));
+        // Open apps row: windows coming and going (closing is watched per tile).
+        signals.add(global.display, global.display.connect('window-created', invalidate));
+        // ...and their most-recently-used order.
+        signals.add(global.display, global.display.connect('notify::focus-window', invalidate));
+        signals.add(Main.layoutManager, Main.layoutManager.connect('monitors-changed', relayout));
+        signals.add(Main.panel, Main.panel.connect('notify::height', relayout));
+        // New wallpaper actors get added on top; stay above them.
+        signals.add(
+            this._bgGroup,
+            this._bgGroup.connect('child-added', (_group, child) => {
+                if (child !== this.actor) {
+                    this._bgGroup.set_child_above_sibling(this.actor, null);
+                    this._blurWallpaper(child);
+                }
+            }),
+        );
+        signals.add(
+            this._settings,
+            this._settings.connect('changed::wallpaper-blur', () => this._syncBlur()),
+        );
+        this._syncBlur();
+
+        this._relayout();
+        this._rebuild();
+    }
+
+    destroy(): void {
+        this._signals.disconnectAll();
+        if (this._rebuildId) GLib.source_remove(this._rebuildId);
+        this._rebuildId = 0;
+        for (const child of this._bgGroup.get_children()) child.remove_effect_by_name(BLUR_EFFECT);
+        this.actor.destroy();
+    }
+
+    /** Blur every wallpaper actor (one per monitor) by the configured radius. */
+    private _syncBlur(): void {
+        for (const child of this._bgGroup.get_children()) {
+            if (child !== this.actor) this._blurWallpaper(child);
+        }
+    }
+
+    private _blurWallpaper(actor: Clutter.Actor): void {
+        const radius = this._settings.get_int('wallpaper-blur');
+        const current = actor.get_effect(BLUR_EFFECT);
+        if (radius <= 0) {
+            if (current) actor.remove_effect(current);
+            return;
+        }
+        let effect = current instanceof Shell.BlurEffect ? current : null;
+        if (!effect) {
+            effect = new Shell.BlurEffect({mode: Shell.BlurMode.ACTOR});
+            actor.add_effect_with_name(BLUR_EFFECT, effect);
+        }
+        effect.radius = radius;
+    }
+
+    /** Cover the primary monitor, leaving room for the top bar (row 1). */
+    private _relayout(): void {
+        const monitor = Main.layoutManager.primaryMonitor;
+        if (!monitor) return;
+        this.actor.set_position(monitor.x, monitor.y);
+        this.actor.set_size(monitor.width, monitor.height);
+        const scale = St.ThemeContext.get_for_stage(global.stage).scale_factor;
+        this.actor.style = `padding-top: ${Math.round(Main.panel.height / scale)}px;`;
+    }
+
+    /** True while the keyboard is on home (tiles or top bar row). */
+    hasFocus(): boolean {
+        const focus = global.stage.key_focus;
+        if (!focus) return false;
+        return this.actor.contains(focus) || this._panelItems().some(item => item.contains(focus));
+    }
+
+    private _invalidate(): void {
+        if (this._rebuildId) return;
+        this._rebuildId = GLib.idle_add(GLib.PRIORITY_DEFAULT_IDLE, () => {
+            this._rebuildId = 0;
+            const focus = global.stage.key_focus;
+            const hadFocus = focus !== null && this.actor.contains(focus);
+            this._rebuild();
+            if (hadFocus) this.focusDefault();
+            return GLib.SOURCE_REMOVE;
+        });
+    }
+
+    // ---- Building rows ----
+
+    private _rebuild(): void {
+        this._list.destroy_all_children();
+        this._rows = [];
+
+        const installed = this._appSystem
+            .get_installed()
+            .filter(info => info.should_show())
+            .flatMap(info => {
+                const id = info.get_id();
+                const app = id ? this._appSystem.lookup_app(id) : null;
+                return app ? [app] : [];
+            })
+            .sort((a, b) => a.get_name().localeCompare(b.get_name()));
+
+        // Every open window, from all workspaces, most recently used first.
+        const tracker = Shell.WindowTracker.get_default();
+        const windows = global.display
+            .get_tab_list(Meta.TabList.NORMAL, null)
+            .filter(isAppWindow)
+            .flatMap((win): Entry[] => {
+                const app = tracker.get_window_app(win);
+                return app ? [{app, win}] : [];
+            });
+        this._addRow('windows', _('Open Apps'), windows);
+
+        // Running apps are already in the open apps row.
+        this._addRow('dash', _('Favorites'), this._favorites.getFavorites().map(appEntry));
+
+        const {rows, other} = groupByCategory(installed, app => app.get_app_info()?.get_categories());
+        CATEGORY_ROWS.forEach((row, i) => {
+            this._addRow(row.title, _(row.title), (rows[i] ?? []).map(appEntry));
+        });
+        this._addRow('other', _('Other'), other.map(appEntry));
+    }
+
+    private _addRow(key: string, title: string, entries: readonly Entry[]): void {
+        if (entries.length === 0) return;
+
+        const section = new St.BoxLayout({
+            ...verticalBox(),
+            style_class: 'tvmode-section',
+        });
+        section.add_child(new St.Label({style_class: 'tvmode-section-title', text: title}));
+
+        const scrollView = new St.ScrollView({
+            style_class: 'tvmode-row-scroll',
+            hscrollbar_policy: St.PolicyType.EXTERNAL,
+            vscrollbar_policy: St.PolicyType.NEVER,
+            enable_mouse_scrolling: false,
+            x_expand: true,
+            clip_to_allocation: true,
+        });
+        // Horizontal wheel/touchpad scrolls the row; vertical goes to the page.
+        scrollView.connect('scroll-event', (_actor, event) => this._onRowScroll(scrollView, event));
+        // Draw tiles into the row's side padding (clipping happens at the
+        // scroll view's edge instead), so tiles reach the screen edge.
+        const box = new St.BoxLayout({style_class: 'tvmode-row', clip_to_view: false});
+        scrollView.child = box;
+        section.add_child(scrollView);
+
+        const row: Row = {key, section, scrollView, items: []};
+        for (const {app, win} of entries) {
+            const tile = new TvTile(app, win);
+            tile.onLaunch = this._onLaunch;
+            if (win) {
+                const id = win.connect('unmanaged', () => this._invalidate());
+                tile.connect('destroy', () => win.disconnect(id));
+            }
+            tile.connect('key-focus-in', () => {
+                this._lastFocus = {row: key, id: tile.focusId};
+                this._scrollToTile(row, tile);
+            });
+            box.add_child(tile);
+            row.items.push(tile);
+        }
+
+        this._rows.push(row);
+        this._list.add_child(section);
+    }
+
+    /**
+     * Keep the focused tile in view with part of its neighbor showing, and
+     * snap the focused row to the top of the page (like a TV launcher).
+     */
+    private _scrollToTile(row: Row, tile: TvTile): void {
+        const {x1, x2} = tile.get_allocation_box();
+        scrollIntoView(row.scrollView.hadjustment, x1, x2, (x2 - x1) * 0.75);
+
+        const vadjustment = this._scrollView.vadjustment;
+        const top = this._rows[0] === row ? 0 : row.section.get_allocation_box().y1 - ROW_SNAP_OFFSET;
+        scrollIntoView(vadjustment, top, top + vadjustment.page_size, 0);
+    }
+
+    private _onRowScroll(scrollView: St.ScrollView, event: Clutter.Event): boolean {
+        const direction = event.get_scroll_direction();
+        let dx: number;
+        if (direction === Clutter.ScrollDirection.SMOOTH) {
+            const [sx, sy] = event.get_scroll_delta();
+            if (Math.abs(sx) <= Math.abs(sy)) return Clutter.EVENT_PROPAGATE;
+            dx = sx * 40;
+        } else if (direction === Clutter.ScrollDirection.LEFT) {
+            dx = -80;
+        } else if (direction === Clutter.ScrollDirection.RIGHT) {
+            dx = 80;
+        } else {
+            return Clutter.EVENT_PROPAGATE;
+        }
+        const adjustment = scrollView.hadjustment;
+        adjustment.remove_transition('value');
+        adjustment.value = scrollBy(
+            {lower: adjustment.lower, upper: adjustment.upper, pageSize: adjustment.page_size},
+            adjustment.value,
+            dx,
+        );
+        return Clutter.EVENT_STOP;
+    }
+
+    // ---- Keyboard navigation ----
+
+    /** The top bar's right side (status icons + clock) is the first row. */
+    private _panelItems(): St.Widget[] {
+        return Main.panel._rightBox
+            .get_children()
+            .filter(container => container.visible)
+            .map(container => (container instanceof St.Bin ? container.child : null))
+            .filter(
+                (button): button is St.Widget =>
+                    button instanceof St.Widget && button.visible && button.reactive && button.can_focus,
+            );
+    }
+
+    private _navRows(): Clutter.Actor[][] {
+        return [this._panelItems(), ...this._rows.map(row => row.items)];
+    }
+
+    /**
+     * Focus the window's tile in the open apps row. Remembered, so it still
+     * wins if the row is rebuilt right after (e.g. the window is new).
+     */
+    focusWindow(win: Meta.Window): void {
+        this._lastFocus = {row: 'windows', id: `window:${win.get_id()}`};
+        this.focusDefault();
+    }
+
+    focusDefault(): void {
+        const last = this._lastFocus;
+        const row = this._rows.find(r => r.key === last?.row) ?? this._rows[0];
+        const item = row?.items.find(i => i.focusId === last?.id) ?? row?.items[0];
+        (item ?? this._panelItems()[0])?.grab_key_focus();
+    }
+
+    /** Returns true if the key was handled. */
+    handleKey(symbol: number): boolean {
+        const focus = global.stage.key_focus;
+
+        if (
+            ACTIVATE_KEYS.includes(symbol) &&
+            focus instanceof PanelMenu.Button &&
+            this._panelItems().includes(focus)
+        ) {
+            const menu = focus.menu;
+            if (menu instanceof PopupMenu.PopupMenu) {
+                menu.toggle();
+                if (menu.isOpen && menu.actor instanceof St.Widget)
+                    menu.actor.navigate_focus(null, St.DirectionType.TAB_FORWARD, false);
+            }
+            return true;
+        }
+
+        const arrow = ARROWS.get(symbol);
+        if (!arrow) return false;
+
+        const rows = this._navRows();
+        const r = focus ? rows.findIndex(items => items.some(item => item.contains(focus))) : -1;
+        const row = rows[r];
+        if (!focus || !row) {
+            this.focusDefault();
+            return true;
+        }
+        const i = row.findIndex(item => item.contains(focus));
+        const [dx, dy] = arrow;
+
+        if (dx !== 0) {
+            row[stepInRow(row.length, i, dx)]?.grab_key_focus();
+            return true;
+        }
+        if (dy === 0) return true;
+
+        const target = nextRow(
+            rows.map(items => items.length),
+            r,
+            dy,
+        );
+        const targetRow = target === null ? undefined : rows[target];
+        const current = row[i];
+        if (!targetRow || !current) return true;
+
+        // Pick the item in the next row that is closest horizontally.
+        const next = targetRow[closestIndex(targetRow.map(centerX), centerX(current))];
+        next?.grab_key_focus();
+        if (target === 0)
+            this._scrollView.vadjustment.ease(0, {
+                mode: Clutter.AnimationMode.EASE_OUT_QUAD,
+                duration: SCROLL_TIME,
+            });
+        return true;
+    }
+}
+
+function appEntry(app: Shell.App): Entry {
+    return {app, win: null};
+}

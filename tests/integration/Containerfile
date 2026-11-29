@@ -1,0 +1,7 @@
+# Headless GNOME Shell for the integration tests. BASE picks the distro,
+# and with it the GNOME version (see tests/integration/versions).
+ARG BASE
+FROM ${BASE}
+COPY install-deps.sh /usr/local/bin/install-deps.sh
+# Font cache built now, not by the first GTK app under test (slow).
+RUN /usr/local/bin/install-deps.sh && fc-cache -f && gnome-shell --version

@@ -1,0 +1,6 @@
+[Desktop Entry]
+Type=Application
+Name=TV Test App
+Exec=gjs -m @HELPERS@/window.js
+Icon=applications-games
+Categories=Game;

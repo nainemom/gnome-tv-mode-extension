@@ -1,0 +1,8 @@
+# GNOME Shell version -> container image that ships it (a maintained
+# distro release). metadata.json's shell-version must list exactly these.
+46 docker.io/library/ubuntu:24.04
+47 quay.io/centos/centos:stream10
+48 docker.io/library/debian:trixie
+49 registry.fedoraproject.org/fedora:43
+50 docker.io/library/ubuntu:26.04
+51 registry.fedoraproject.org/fedora:45

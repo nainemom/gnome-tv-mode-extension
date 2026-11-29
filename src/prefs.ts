@@ -1,4 +1,4 @@
-/* prefs.js
+/* prefs.ts
  *
  * SPDX-License-Identifier: GPL-2.0-or-later
  *
@@ -9,20 +9,39 @@ import Gdk from 'gi://Gdk';
 import Gio from 'gi://Gio';
 import GObject from 'gi://GObject';
 import Gtk from 'gi://Gtk';
+import {
+    gettext as _,
+    ExtensionPreferences,
+} from 'resource:///org/gnome/Shell/Extensions/js/extensions/prefs.js';
 
-import {ExtensionPreferences, gettext as _} from 'resource:///org/gnome/Shell/Extensions/js/extensions/prefs.js';
+interface Shortcut {
+    readonly key: string;
+    readonly title: string;
+    readonly subtitle: string;
+}
 
-const SHORTCUTS = [
-    {key: 'shortcut-back', title: 'Back', subtitle: 'Close menus and popups, back to the last app from home, Escape in apps'},
+const SHORTCUTS: readonly Shortcut[] = [
+    {
+        key: 'shortcut-back',
+        title: 'Back',
+        subtitle: 'Close menus and popups, back to the last app from home, Escape in apps',
+    },
     {key: 'shortcut-close', title: 'Close app', subtitle: 'Close the current app window'},
     {key: 'shortcut-home', title: 'Home', subtitle: 'Minimize the open apps and show the home screen'},
     {key: 'shortcut-exit', title: 'Exit TV mode', subtitle: 'Turn TV mode off'},
 ];
 
 /** A row showing one shortcut, with buttons to change or reset it. */
-const ShortcutRow = GObject.registerClass(
 class ShortcutRow extends Adw.ActionRow {
-    constructor(settings, {key, title, subtitle}) {
+    static {
+        GObject.registerClass(this);
+    }
+
+    private readonly _settings: Gio.Settings;
+    private readonly _key: string;
+    private readonly _label: Gtk.ShortcutLabel;
+
+    constructor(settings: Gio.Settings, {key, title, subtitle}: Shortcut) {
         super({title: _(title), subtitle: _(subtitle)});
         this._settings = settings;
         this._key = key;
@@ -57,12 +76,12 @@ class ShortcutRow extends Adw.ActionRow {
         this._sync();
     }
 
-    _sync() {
+    private _sync(): void {
         this._label.accelerator = this._settings.get_strv(this._key)[0] ?? '';
     }
 
-    // Ask for a key combination in a small dialog.
-    _capture() {
+    /** Ask for a key combination in a small dialog. */
+    private _capture(): void {
         const dialog = new Adw.AlertDialog({
             heading: this.title,
             body: _('Press the new shortcut.\nEscape cancels, Backspace disables it.'),
@@ -85,8 +104,7 @@ class ShortcutRow extends Adw.ActionRow {
                 dialog.close();
                 return Gdk.EVENT_STOP;
             }
-            if (!Gtk.accelerator_valid(keyval, mods))
-                return Gdk.EVENT_STOP;
+            if (!Gtk.accelerator_valid(keyval, mods)) return Gdk.EVENT_STOP;
 
             const accel = Gtk.accelerator_name_with_keycode(null, keyval, keycode, mods);
             this._settings.set_strv(this._key, [accel]);
@@ -94,12 +112,12 @@ class ShortcutRow extends Adw.ActionRow {
             return Gdk.EVENT_STOP;
         });
         dialog.add_controller(controller);
-        dialog.present(this.get_root());
+        dialog.present(this);
     }
-});
+}
 
 export default class TvModePreferences extends ExtensionPreferences {
-    fillPreferencesWindow(window) {
+    override fillPreferencesWindow(window: Adw.PreferencesWindow): Promise<void> {
         const settings = this.getSettings();
 
         const page = new Adw.PreferencesPage();
@@ -127,11 +145,11 @@ export default class TvModePreferences extends ExtensionPreferences {
             title: _('Remote shortcuts'),
             description: _('These keys are taken over from apps only while TV mode is on.'),
         });
-        for (const shortcut of SHORTCUTS)
-            group.add(new ShortcutRow(settings, shortcut));
+        for (const shortcut of SHORTCUTS) group.add(new ShortcutRow(settings, shortcut));
         page.add(group);
 
         window.add(page);
         window.set_default_size(560, 420);
+        return Promise.resolve();
     }
 }

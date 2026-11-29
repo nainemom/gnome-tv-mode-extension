@@ -1,0 +1,6 @@
+[Desktop Entry]
+Type=Application
+Name=TV Fixed Size App
+Exec=gjs -m @HELPERS@/window.js --fixed
+Icon=applications-utilities
+Categories=Utility;

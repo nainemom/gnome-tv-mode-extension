@@ -1,0 +1,30 @@
+{
+  "name": "tvmode",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "bash scripts/build.sh",
+    "dev": "npm run -s build && bash scripts/dev.sh",
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tests/tsconfig.json && tsc -p tests/integration/tsconfig.json --noEmit",
+    "lint": "biome check .",
+    "format": "biome check --write .",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:integration": "npm run -s build && bash tests/integration/run.sh",
+    "check": "npm run -s typecheck && npm run -s lint && npm run -s test",
+    "package": "npm run -s build && gnome-extensions pack --force --out-dir=build --extra-source=ui --extra-source=lib dist",
+    "extension:install": "npm run -s package && bash scripts/install.sh",
+    "extension:remove": "gnome-extensions disable tvmode@nainemom.github.io 2>/dev/null; gnome-extensions uninstall tvmode@nainemom.github.io || rm -rf ~/.local/share/gnome-shell/extensions/tvmode@nainemom.github.io",
+    "clean": "rm -rf build dist"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "^2.6.9",
+    "@girs/gnome-shell": "^51.0.1",
+    "@types/node": "^24.19.4",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
+  },
+  "engines": {
+    "node": ">=24"
+  }
+}
