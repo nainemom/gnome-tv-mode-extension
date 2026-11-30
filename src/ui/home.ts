@@ -7,7 +7,8 @@
  *   row 1: the top bar (clock on the left, status icons on the right)
  *   top half: the wallpaper, sharp and in color (heroWallpaper.ts)
  *   row 2: open apps (one tile per window, from all workspaces), if any;
- *          untitled
+ *          untitled; grows in with the first window and collapses away
+ *          with the last
  *   row 3: pinned (the apps pinned to GNOME's dash, in the dash's order),
  *          drawn as bigger tiles; untitled
  *   then one row per app category (Games, Media, Internet, ...)
@@ -113,6 +114,8 @@ export class TvHome {
     private _rows: Row[] = [];
     /** The last focused tile: its row key and focusId. */
     private _lastFocus: {row: string; id: string} | null = null;
+    /** The open apps row while it collapses away after its last window closed. */
+    private _closingWindows: St.BoxLayout | null = null;
     private _rebuildId = 0;
 
     constructor(settings: Gio.Settings, onLaunch: () => void) {
@@ -159,6 +162,11 @@ export class TvHome {
         signals.add(global.display, global.display.connect('notify::focus-window', invalidate));
         signals.add(Main.layoutManager, Main.layoutManager.connect('monitors-changed', relayout));
         signals.add(Main.panel, Main.panel.connect('notify::height', relayout));
+        // The sharp wallpaper ends where the rows start, also while that moves.
+        signals.add(
+            this._topSpace,
+            this._topSpace.connect('notify::height', () => this._syncHero()),
+        );
         // The sharp wallpaper fades away as the rows scroll up over it.
         const vadjustment = this._scrollView.vadjustment;
         signals.add(
@@ -245,13 +253,23 @@ export class TvHome {
      * rows scroll up into it.
      */
     private _syncTopSpace(): void {
+        this._topSpace.remove_transition('height');
+        this._topSpace.height = this._topSpaceTarget();
+        this._syncHero();
+    }
+
+    private _topSpaceTarget(): number {
         const monitor = Main.layoutManager.primaryMonitor;
-        if (!monitor) return;
+        if (!monitor) return this._topSpace.height;
         const viewport =
             monitor.height - Main.panel.height - this._scrollView.get_theme_node().get_padding(St.Side.TOP);
-        const space = Math.max(0, Math.round(viewport - this._rowsHeight(ROWS_SHOWN)));
-        this._topSpace.height = space;
-        this._hero.relayout((Main.panel.height + space) / monitor.height);
+        return Math.max(0, Math.round(viewport - this._rowsHeight(ROWS_SHOWN)));
+    }
+
+    private _syncHero(): void {
+        const monitor = Main.layoutManager.primaryMonitor;
+        if (!monitor) return;
+        this._hero.relayout((Main.panel.height + this._topSpace.height) / monitor.height);
     }
 
     /**
@@ -298,6 +316,26 @@ export class TvHome {
     // ---- Building rows ----
 
     private _rebuild(): void {
+        // The open apps row as it is now (maybe mid-animation), kept out of
+        // the teardown so _animateWindowsRow() can carry on from it.
+        const oldRow = this._rows.find(row => row.key === 'windows');
+        const before = this._closingWindows ?? oldRow?.section ?? null;
+        this._closingWindows = null;
+        const from = before && {
+            height: before.height,
+            opacity: before.opacity,
+            moving: before.get_transition('height') !== null,
+        };
+        if (before) {
+            before.remove_all_transitions();
+            this._list.remove_child(before);
+        }
+        // Its tiles stay on screen while it collapses, but are done with.
+        for (const tile of oldRow?.items ?? []) {
+            tile.reactive = false;
+            tile.can_focus = false;
+        }
+
         if (this._topSpace.get_parent()) this._list.remove_child(this._topSpace);
         this._list.destroy_all_children();
         this._list.add_child(this._topSpace);
@@ -343,7 +381,61 @@ export class TvHome {
             size: 'small',
             onlyWhenFocused: true,
         });
-        this._syncTopSpace();
+        this._animateWindowsRow(before, from, this._rows.find(row => row.key === 'windows')?.section ?? null);
+    }
+
+    /**
+     * Grow the open apps row in when it shows up and collapse it away when
+     * it goes (`before` and `after` are its section before and after a
+     * rebuild), easing the space above along so the rows below glide
+     * instead of jumping. Otherwise just size the space above.
+     */
+    private _animateWindowsRow(
+        before: St.BoxLayout | null,
+        from: {height: number; opacity: number; moving: boolean} | null,
+        after: St.BoxLayout | null,
+    ): void {
+        const slot = after ?? before;
+        if (before && after) before.destroy();
+        else if (before) this._list.insert_child_above(before, this._topSpace);
+
+        const target = this._topSpaceTarget();
+        if (!slot || (before && after && !from?.moving)) {
+            this._syncTopSpace();
+            return;
+        }
+        if (!after) this._closingWindows = slot;
+
+        // The list's spacing comes and goes with the row: make up for it.
+        const spacing = this._list.get_theme_node().get_length('spacing');
+        this._topSpace.remove_transition('height');
+        this._topSpace.height -= before ? 0 : spacing;
+        this._topSpace.ease({
+            height: target + (after ? 0 : spacing),
+            duration: SCROLL_TIME,
+            mode: Clutter.AnimationMode.EASE_OUT_QUAD,
+        });
+
+        const toHeight = after ? after.get_preferred_height(-1)[1] : 0;
+        slot.clip_to_allocation = true;
+        slot.height = from?.height ?? 0;
+        slot.opacity = from?.opacity ?? 0;
+        slot.ease({
+            height: toHeight,
+            opacity: after ? 255 : 0,
+            duration: SCROLL_TIME,
+            mode: Clutter.AnimationMode.EASE_OUT_QUAD,
+            onComplete: () => {
+                if (after) {
+                    slot.height = -1;
+                    slot.clip_to_allocation = false;
+                } else {
+                    slot.destroy();
+                    this._closingWindows = null;
+                }
+                this._syncTopSpace();
+            },
+        });
     }
 
     /** Hide the app from home's app rows, or bring it back. */
@@ -415,6 +507,7 @@ export class TvHome {
 
     /** Show a row kept out of sight, laid out at once so it can be measured and focused. */
     private _reveal(row: Row): void {
+        if (!row.onlyWhenFocused) return;
         const section = row.section;
         if (section.visible && !section.get_transition('height')) return;
         // Stop a running _conceal() and start from its current opacity.
