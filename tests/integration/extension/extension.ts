@@ -113,18 +113,26 @@ function describe(rect: Mtk.Rectangle): string {
 
 // Clutter.get_default_backend() is gone in GNOME 51; the stage's context has the backend there.
 const legacyClutter = Clutter as unknown as {get_default_backend?: () => Clutter.Backend};
-const keyboard = (legacyClutter.get_default_backend?.() ?? global.stage.context.get_backend())
-    .get_default_seat()
-    .create_virtual_device(Clutter.InputDeviceType.KEYBOARD_DEVICE);
+// Made on first use, not at import: one made while the shell is still
+// starting up can stay dead for the whole run (seen on GNOME 46).
+let keyboard: Clutter.VirtualInputDevice | null = null;
+
+function virtualKeyboard(): Clutter.VirtualInputDevice {
+    keyboard ??= (legacyClutter.get_default_backend?.() ?? global.stage.context.get_backend())
+        .get_default_seat()
+        .create_virtual_device(Clutter.InputDeviceType.KEYBOARD_DEVICE);
+    return keyboard;
+}
 
 /** Presses the keys in order, then lets go in reverse (a shortcut). */
 async function press(...keyvals: number[]): Promise<void> {
+    const device = virtualKeyboard();
     for (const keyval of keyvals) {
-        keyboard.notify_keyval(GLib.get_monotonic_time(), keyval, Clutter.KeyState.PRESSED);
+        device.notify_keyval(GLib.get_monotonic_time(), keyval, Clutter.KeyState.PRESSED);
         await sleep(30);
     }
     for (const keyval of [...keyvals].reverse()) {
-        keyboard.notify_keyval(GLib.get_monotonic_time(), keyval, Clutter.KeyState.RELEASED);
+        device.notify_keyval(GLib.get_monotonic_time(), keyval, Clutter.KeyState.RELEASED);
         await sleep(30);
     }
 }
