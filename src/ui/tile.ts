@@ -18,6 +18,7 @@ import {createRoundedCorners} from './roundedCorners.js';
 import {SignalTracker} from './signals.js';
 
 const TILE_ICON_SIZE = 76;
+const NORMAL_TILE_ICON_SIZE = 56;
 const SMALL_TILE_ICON_SIZE = 36;
 // Large tiles' tint: the icon's color is read from it at this size.
 const TINT_SAMPLE_SIZE = 32;
@@ -108,7 +109,7 @@ export type TileSize = 'small' | 'normal' | 'large';
 
 const TILE_ICON_SIZES: Readonly<Record<TileSize, number>> = {
     small: SMALL_TILE_ICON_SIZE,
-    normal: TILE_ICON_SIZE,
+    normal: NORMAL_TILE_ICON_SIZE,
     large: TILE_ICON_SIZE,
 };
 

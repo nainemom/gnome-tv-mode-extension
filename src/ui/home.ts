@@ -36,14 +36,18 @@ import {SignalTracker} from './signals.js';
 import {ACTIVATE_KEYS, type TileSize, TvTile} from './tile.js';
 
 const SCROLL_TIME = 200;
+// Focusing one of the first this many rows keeps the page scrolled to the top.
+const UNSCROLLED_ROWS = 2;
 const ROW_SNAP_OFFSET = 40;
-// Where the rows start, as a fraction of the screen height.
-const ROWS_TOP = 0.5;
+// How many rows fit below the wallpaper when home is scrolled to the top:
+// the rows start just high enough to show this many (a fraction shows part
+// of the next one, hinting there's more below).
+const ROWS_SHOWN = 2.5;
 // The wallpaper behind the rows: blurred by this radius (pixels), mostly
 // drained of color (0-1) and darkened (0-1).
-const WALLPAPER_BLUR = 30;
+const WALLPAPER_BLUR = 60;
 const WALLPAPER_GRAY = 0.7;
-const WALLPAPER_DARKEN = 0.3;
+const WALLPAPER_DARKEN = 0.45;
 const BLUR_EFFECT = 'tvmode-wallpaper-blur';
 const GRAY_EFFECT = 'tvmode-wallpaper-gray';
 const DIM_EFFECT = 'tvmode-wallpaper-dim';
@@ -231,20 +235,45 @@ export class TvHome {
         this.actor.set_size(monitor.width, monitor.height);
         const scale = St.ThemeContext.get_for_stage(global.stage).scale_factor;
         this.actor.style = `padding-top: ${Math.round(Main.panel.height / scale)}px;`;
-        this._hero.relayout(ROWS_TOP);
         this._syncTopSpace();
     }
 
     /**
-     * The rows start halfway down the screen. The space above is part of
+     * Start the rows low enough to leave the wallpaper in view, but high
+     * enough that ROWS_SHOWN rows fit on screen. The space above is part of
      * the scrolled list (a spacer, not padding: see stylesheet.css), so the
      * rows scroll up into it.
      */
     private _syncTopSpace(): void {
         const monitor = Main.layoutManager.primaryMonitor;
         if (!monitor) return;
-        const space = Math.max(0, monitor.height * ROWS_TOP - Main.panel.height);
-        this._topSpace.height = Math.round(space);
+        const viewport =
+            monitor.height - Main.panel.height - this._scrollView.get_theme_node().get_padding(St.Side.TOP);
+        const space = Math.max(0, Math.round(viewport - this._rowsHeight(ROWS_SHOWN)));
+        this._topSpace.height = space;
+        this._hero.relayout((Main.panel.height + space) / monitor.height);
+    }
+
+    /**
+     * The height of the first `count` shown rows (a fraction counts part of
+     * the next row) and the spacing between them. Missing rows count as
+     * high as the last one.
+     */
+    private _rowsHeight(count: number): number {
+        const heights = this._rows
+            .filter(row => row.section.visible)
+            .slice(0, Math.ceil(count))
+            .map(row => row.section.get_preferred_height(-1)[1]);
+        const last = heights.at(-1);
+        if (last === undefined) return 0;
+        while (heights.length < Math.ceil(count)) heights.push(last);
+        const spacing = this._list.get_theme_node().get_length('spacing');
+        let total = 0;
+        heights.forEach((height, i) => {
+            const part = Math.min(1, count - i);
+            total += height * part + (i > 0 ? spacing : 0);
+        });
+        return total;
     }
 
     /** True while the keyboard is on home (tiles or top bar row). */
@@ -314,6 +343,7 @@ export class TvHome {
             size: 'small',
             onlyWhenFocused: true,
         });
+        this._syncTopSpace();
     }
 
     /** Hide the app from home's app rows, or bring it back. */
@@ -423,13 +453,18 @@ export class TvHome {
     /**
      * Keep the focused tile in view with part of its neighbor showing, and
      * snap the focused row to the top of the page (like a TV launcher).
+     * The first rows leave the page unscrolled, so the wallpaper stays in
+     * view until the keyboard goes past them.
      */
     private _scrollToTile(row: Row, tile: TvTile): void {
         const {x1, x2} = tile.get_allocation_box();
         scrollIntoView(row.scrollView.hadjustment, x1, x2, (x2 - x1) * 0.75);
 
         const vadjustment = this._scrollView.vadjustment;
-        const top = this._rows[0] === row ? 0 : row.section.get_allocation_box().y1 - ROW_SNAP_OFFSET;
+        const top =
+            this._rows.indexOf(row) < UNSCROLLED_ROWS
+                ? 0
+                : row.section.get_allocation_box().y1 - ROW_SNAP_OFFSET;
         scrollIntoView(vadjustment, top, top + vadjustment.page_size, 0);
     }
 
