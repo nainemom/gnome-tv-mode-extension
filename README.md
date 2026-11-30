@@ -10,16 +10,14 @@ Supports GNOME Shell 46, 47, 48, 49, 50 and 51.
 
 **Keywords:** big screen, TV, couch, living room, HTPC, media center, home theater, 10-foot UI, remote control, gamepad, controller, kiosk, smart TV, launcher.
 
-![The TV Mode home screen: pinned apps as big tiles over the wallpaper, then rows of apps by category](screenshots/home.jpg)
+![The TV Mode home screen: pinned apps as big tiles over the wallpaper, then rows of apps by category](screenshots/home.png)
 
 ## Screenshots
 
-|                                                                                              |                                                                                    |
-| :------------------------------------------------------------------------------------------: | :--------------------------------------------------------------------------------: |
-|     ![Moving through the category rows with the arrow keys](screenshots/navigation.jpg)      | ![Home with the open video player shown as a live tile](screenshots/open-apps.jpg) |
-|                       Move through the rows with a remote's arrow keys                       |              Press Menu to go home. Open apps appear in the first row              |
-| ![The TV Mode toggle and remote shortcuts in Quick Settings](screenshots/quick-settings.jpg) |         ![The black intro screen with the TV logo](screenshots/intro.jpg)          |
-|                         Turn TV mode on and off from Quick Settings                          |                        The intro screen while GNOME starts                         |
+|                                                                                                                    |                                                                                              |
+| :----------------------------------------------------------------------------------------------------------------: | :------------------------------------------------------------------------------------------: |
+| ![Home with the open video player and file manager as live tiles above the pinned apps](screenshots/open-apps.png) | ![The TV Mode toggle and remote shortcuts in Quick Settings](screenshots/quick-settings.png) |
+|                              Press Menu to go home. Open apps appear in the first row                              |                         Turn TV mode on and off from Quick Settings                          |
 
 ## Features
 
