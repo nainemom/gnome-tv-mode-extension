@@ -5,6 +5,7 @@ import Meta from 'gi://Meta';
 import Pango from 'gi://Pango';
 import type Shell from 'gi://Shell';
 import St from 'gi://St';
+import {gettext as _} from 'resource:///org/gnome/shell/extensions/extension.js';
 import {AppMenu} from 'resource:///org/gnome/shell/ui/appMenu.js';
 import * as BoxPointer from 'resource:///org/gnome/shell/ui/boxpointer.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
@@ -139,10 +140,10 @@ export class TvTile extends St.Button {
     readonly focusId: string;
     /** Called right before the tile opens its app or window. */
     onLaunch: (() => void) | null = null;
-    /** An extra item at the end of the tile's menu. Set before the menu first opens. */
+    /** An extra item at the end of an app tile's menu. Set before the menu first opens. */
     menuAction: {readonly label: string; readonly activate: () => void} | null = null;
 
-    private _menu: AppMenu | null = null;
+    private _menu: PopupMenu.PopupMenu | null = null;
     private _menuManager: PopupMenu.PopupMenuManager | null = null;
     private _holdId = 0;
     private _focusOnRelease = false;
@@ -334,23 +335,50 @@ export class TvTile extends St.Button {
             this.popupMenu();
             return;
         }
-        // Leave home for the app's black shell before the app shows up.
+        if (button === Clutter.BUTTON_MIDDLE && this.app.can_open_new_window()) {
+            this.onLaunch?.();
+            this.app.open_new_window(-1);
+        } else if (this.window) {
+            this._showWindow(this.window);
+        } else {
+            // Leave home for the app's black shell before the app shows up.
+            this.onLaunch?.();
+            void launchApp(this.app);
+        }
+    }
+
+    private _showWindow(win: Meta.Window): void {
         this.onLaunch?.();
-        if (button === Clutter.BUTTON_MIDDLE && this.app.can_open_new_window()) this.app.open_new_window(-1);
-        else if (this.window) Main.activateWindow(this.window);
-        else void launchApp(this.app);
+        Main.activateWindow(win);
+    }
+
+    /**
+     * An open app's tile: just Show and Quit. An app tile: GNOME's app
+     * menu, plus menuAction.
+     */
+    private _createMenu(): PopupMenu.PopupMenu {
+        const win = this.window;
+        if (win) {
+            const menu = new PopupMenu.PopupMenu(this, 0.5, St.Side.TOP);
+            menu.actor.add_style_class_name('app-menu');
+            menu.addAction(_('Show'), () => this._showWindow(win));
+            menu.addAction(_('Quit'), () => this.app.request_quit());
+            return menu;
+        }
+        const menu = new AppMenu(this, St.Side.TOP, APP_MENU_PARAMS);
+        menu.setApp(this.app);
+        if (this.menuAction) {
+            const {label, activate} = this.menuAction;
+            menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
+            menu.addAction(label, activate);
+        }
+        return menu;
     }
 
     popupMenu(focusItem = true): void {
         let menu = this._menu;
         if (!menu) {
-            menu = new AppMenu(this, St.Side.TOP, APP_MENU_PARAMS);
-            menu.setApp(this.app);
-            if (this.menuAction) {
-                const {label, activate} = this.menuAction;
-                menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
-                menu.addAction(label, activate);
-            }
+            menu = this._createMenu();
             this._menuManager = new PopupMenu.PopupMenuManager(this);
             this._menuManager.addMenu(menu);
             Main.uiGroup.add_child(menu.actor);

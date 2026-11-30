@@ -14,10 +14,10 @@ Supports GNOME Shell 46, 47, 48, 49, 50 and 51.
 
 ## Screenshots
 
-|                                                                                                                    |                                                                                              |
-| :----------------------------------------------------------------------------------------------------------------: | :------------------------------------------------------------------------------------------: |
-| ![Home with the open video player and file manager as live tiles above the pinned apps](screenshots/open-apps.png) | ![The TV Mode toggle and remote shortcuts in Quick Settings](screenshots/quick-settings.png) |
-|                              Press Menu to go home. Open apps appear in the first row                              |                         Turn TV mode on and off from Quick Settings                          |
+|                                                                                                                    |                                                                         |
+| :----------------------------------------------------------------------------------------------------------------: | :---------------------------------------------------------------------: |
+| ![Home with the open video player and file manager as live tiles above the pinned apps](screenshots/open-apps.png) | ![The TV Mode toggle in Quick Settings](screenshots/quick-settings.png) |
+|                              Press Home to go home. Open apps appear in the first row                              |               Turn TV mode on and off from Quick Settings               |
 
 ## Features
 
@@ -27,11 +27,7 @@ Supports GNOME Shell 46, 47, 48, 49, 50 and 51.
     - every other app grouped into rows: Games, Media, Internet, and Productivity & Tools (apps without a matching category go in the last row).
     - Hide apps you don't want to see. They move to a Hidden row at the bottom, where you can unhide them.
 - **Apps open full screen.** Every window is maximized (or made as big as it allows and centered) on a black backdrop. Title bars and window buttons are removed, including on X11 and Electron apps.
-- **Remote buttons.**
-    - **Menu**: hides the open apps and shows the home screen.
-    - **Home**: closes the current app.
-
-    Both can be changed in the extension's settings.
+- **Super key or remote Home button** hides the open apps and shows the home screen. The Home button key can be changed in the extension's settings; Super always works.
 - **Nothing in the way.** No overview, no Activities button, no hot corner, no Super key and no workspace gestures. There is only home and the app in front. The top bar is bigger, has the clock on the left, and is hidden while an app is on screen.
 - **Arrow-key navigation** on the home screen, so a remote's D-pad or a keyboard is all you need.
 - **Intro screen** with a TV logo and your own text, shown while GNOME starts.
@@ -67,11 +63,10 @@ Open the settings from the Extensions app, or run:
 gnome-extensions prefs tvmode@nainemom.github.io
 ```
 
-| Setting    | Default                             | What it does                               |
-| ---------- | ----------------------------------- | ------------------------------------------ |
-| Intro text | `TV Mode`                           | Text under the TV logo on the intro screen |
-| Hide app   | `Menu` / `XF86MenuKB` (remote Menu) | Hides the open apps and shows home         |
-| Close app  | `XF86HomePage` (remote Home)        | Closes the current app window              |
+| Setting    | Default                      | What it does                                              |
+| ---------- | ---------------------------- | --------------------------------------------------------- |
+| Intro text | `TV Mode`                    | Text under the TV logo on the intro screen                |
+| Hide app   | `XF86HomePage` (remote Home) | Hides the open apps and shows home, besides the Super key |
 
 ## Development
 

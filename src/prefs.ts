@@ -2,7 +2,7 @@
  *
  * SPDX-License-Identifier: MIT
  *
- * Settings window: intro text and remote shortcuts.
+ * Settings window: intro text and the remote's Home button shortcut.
  */
 import Adw from 'gi://Adw';
 import Gdk from 'gi://Gdk';
@@ -21,8 +21,11 @@ interface Shortcut {
 }
 
 const SHORTCUTS: readonly Shortcut[] = [
-    {key: 'shortcut-home', title: 'Hide app', subtitle: 'Hide the open apps and show the home screen'},
-    {key: 'shortcut-close', title: 'Close app', subtitle: 'Close the current app window'},
+    {
+        key: 'shortcut-home',
+        title: 'Hide app',
+        subtitle: 'Hide the open apps and show the home screen, like the Super key',
+    },
 ];
 
 /** A row showing one shortcut, with buttons to change or reset it. */
@@ -126,8 +129,8 @@ export default class TvModePreferences extends ExtensionPreferences {
         page.add(introGroup);
 
         const group = new Adw.PreferencesGroup({
-            title: _('Remote shortcuts'),
-            description: _('These keys are taken over from apps only while TV mode is on.'),
+            title: _('Remote shortcut'),
+            description: _('This key is taken over from apps only while TV mode is on.'),
         });
         for (const shortcut of SHORTCUTS) group.add(new ShortcutRow(settings, shortcut));
         page.add(group);

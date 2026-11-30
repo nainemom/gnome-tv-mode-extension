@@ -484,12 +484,13 @@ export class TvHome {
         for (const {app, win} of entries) {
             const tile = new TvTile(app, win, {size});
             tile.onLaunch = this._onLaunch;
-            const isHidden = this._settings.get_strv('hidden-apps').includes(app.get_id());
-            tile.menuAction = {
-                label: isHidden ? _('Unhide') : _('Hide'),
-                activate: () => this._setHidden(app, !isHidden),
-            };
-            if (win) {
+            if (!win) {
+                const isHidden = this._settings.get_strv('hidden-apps').includes(app.get_id());
+                tile.menuAction = {
+                    label: isHidden ? _('Unhide') : _('Hide'),
+                    activate: () => this._setHidden(app, !isHidden),
+                };
+            } else {
                 const id = win.connect('unmanaged', () => this._invalidate());
                 tile.connect('destroy', () => win.disconnect(id));
             }

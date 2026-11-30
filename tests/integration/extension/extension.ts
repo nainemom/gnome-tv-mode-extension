@@ -137,6 +137,15 @@ async function press(...keyvals: number[]): Promise<void> {
     }
 }
 
+/** Holds the key down for `ms`, then lets go. */
+async function hold(keyval: number, ms: number): Promise<void> {
+    const device = virtualKeyboard();
+    device.notify_keyval(GLib.get_monotonic_time(), keyval, Clutter.KeyState.PRESSED);
+    await sleep(ms);
+    device.notify_keyval(GLib.get_monotonic_time(), keyval, Clutter.KeyState.RELEASED);
+    await sleep(30);
+}
+
 function tvSettings(): Gio.Settings {
     const path = Main.extensionManager.lookup(UUID).path;
     assert(path !== null, 'TV mode has no path');
@@ -256,11 +265,11 @@ const tests: Array<[string, () => Promise<void>]> = [
         },
     ],
     [
-        'Hide shortcut (remote Menu button) minimizes the app and shows home',
+        'Hide shortcut (remote Home button) minimizes the app and shows home',
         async () => {
             const [win] = windowsOf(TEST_APP);
             assert(win !== undefined, 'test app is not open');
-            await press(Clutter.KEY_Menu);
+            await press(Clutter.KEY_HomePage);
             await waitFor('the window to minimize', () => win.minimized);
             await waitFor('the top bar to show', () => Main.layoutManager.panelBox.visible);
             await waitFor('keyboard focus on the window tile', () => {
@@ -282,10 +291,51 @@ const tests: Array<[string, () => Promise<void>]> = [
         },
     ],
     [
-        'Close shortcut (remote Home button) closes the app',
+        'the Super key also minimizes the app and shows home',
         async () => {
+            const [win] = windowsOf(TEST_APP);
+            assert(win !== undefined, 'test app is not open');
+            await press(Clutter.KEY_Super_L);
+            await waitFor('the window to minimize', () => win.minimized);
+            await waitFor('keyboard focus on home', focusIsOnHome);
+            await press(Clutter.KEY_Escape);
+            await waitFor(
+                'the window to come back',
+                () => !win.minimized && global.display.focus_window === win,
+            );
+        },
+    ],
+    [
+        'holding Enter on an open app’s tile opens its menu: Show and Quit',
+        async () => {
+            const [win] = windowsOf(TEST_APP);
+            assert(win !== undefined, 'test app is not open');
             await press(Clutter.KEY_HomePage);
-            await waitFor('the app to close', () => windowsOf(TEST_APP).length === 0);
+            await waitFor('the window to minimize', () => win.minimized);
+            await waitFor('keyboard focus on the window tile', () => {
+                const focus = global.stage.key_focus;
+                return focusIsOnHome() && focus !== null && hasClass(focus, 'tvmode-window-tile');
+            });
+            await hold(Clutter.KEY_Return, 800);
+            await waitFor('the menu to open', () => global.stage.get_grab_actor());
+            const items = descendants(Main.uiGroup)
+                .filter(a => hasClass(a, 'popup-menu-item') && a.mapped)
+                .map(a => labelText(a).filter(Boolean).join(' '));
+            assert(
+                items.length === 2 && items[0] === 'Show' && items[1] === 'Quit',
+                `menu items: ${JSON.stringify(items)}`,
+            );
+            await press(Clutter.KEY_Return); // Show, the focused first item
+            await waitFor(
+                'the window to come back',
+                () => !win.minimized && global.display.focus_window === win,
+            );
+        },
+    ],
+    [
+        'closing the app puts the keyboard back on home',
+        async () => {
+            await closeAll(TEST_APP);
             await waitFor('keyboard focus back on home', focusIsOnHome);
         },
     ],
@@ -334,7 +384,7 @@ const tests: Array<[string, () => Promise<void>]> = [
         async () => {
             const [win] = windowsOf(PREFS_APP);
             assert(win !== undefined, 'the prefs window is not open');
-            await press(Clutter.KEY_MenuKB);
+            await press(Clutter.KEY_HomePage);
             // Mutter won't minimize a dialog: TV mode hides it instead.
             await waitFor('the prefs window to hide', () => windowActor(win)?.visible === false);
             await waitFor('the top bar to show', () => Main.layoutManager.panelBox.visible);
@@ -352,7 +402,7 @@ const tests: Array<[string, () => Promise<void>]> = [
             await press(Clutter.KEY_Return);
             const other = await shownWindow(TEST_APP);
             await waitFor('the test app to have the focus', () => global.display.focus_window === other);
-            await press(Clutter.KEY_Menu);
+            await press(Clutter.KEY_HomePage);
             await waitFor('the test app to minimize', () => other.minimized);
             await sleep(500);
             assert(windowActor(win)?.visible === false, 'the hidden prefs window came back');
@@ -369,8 +419,7 @@ const tests: Array<[string, () => Promise<void>]> = [
                 'the prefs window to come back',
                 () => windowActor(win)?.visible === true && global.display.focus_window === win,
             );
-            await press(Clutter.KEY_HomePage);
-            await waitFor('the prefs window to close', () => windowsOf(PREFS_APP).length === 0);
+            await closeAll(PREFS_APP);
             await waitFor('keyboard focus back on home', focusIsOnHome);
         },
     ],

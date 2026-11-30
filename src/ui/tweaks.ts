@@ -93,7 +93,7 @@ function unshadow<T extends object>(obj: T, name: keyof T): void {
  * No overview while TV mode is on. Every way in (Super key, hot corner,
  * Activities button, toggle-overview keybinding, app search) goes through
  * Main.overview.show/toggle/showApps, so those become no-ops; the touchpad
- * gesture is turned off.
+ * gesture is turned off. (TV mode sends the Super key home instead.)
  */
 const BLOCKED_OVERVIEW_METHODS = ['show', 'showApps', 'toggle', 'selectApp'] as const;
 

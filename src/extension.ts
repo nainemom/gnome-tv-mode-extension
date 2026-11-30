@@ -9,87 +9,41 @@
  *  - Home screen: rows of app tiles drawn on the desktop, right above the
  *    wallpaper and below all windows. You see it whenever no window covers
  *    it (all closed or minimized), just like desktop icons (ui/home.ts).
- *  - Remote-style shortcuts, editable in the extension's settings:
- *    Hide app (the remote's Menu button) and Close app (its Home button).
+ *  - The Super key and the remote's Home button hide the open apps and
+ *    show home (the Home button can be changed in the extension's settings).
  *  - No overview: the Activities button, Super key, hot corner and
  *    gestures are all turned off. There is only home and the app in front.
  *
  * Windows are never hidden and input is never grabbed: going home just
  * minimizes the windows, and picking a tile brings its app back.
  */
-import Clutter from 'gi://Clutter';
 import type Gio from 'gi://Gio';
 import GObject from 'gi://GObject';
-import St from 'gi://St';
 import {gettext as _, Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
-import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
 import {QuickMenuToggle, SystemIndicator} from 'resource:///org/gnome/shell/ui/quickSettings.js';
 
-import {formatAccelerator} from './lib/accelerator.js';
 import {TvIntro} from './ui/intro.js';
-import {type ShortcutKey, TvMode} from './ui/tvMode.js';
-
-// Shortcuts listed in the quick settings menu, in the same order as prefs.
-const MENU_SHORTCUTS: ReadonlyArray<readonly [ShortcutKey, string]> = [
-    ['shortcut-home', 'Hide app'],
-    ['shortcut-close', 'Close app'],
-];
+import {TvMode} from './ui/tvMode.js';
 
 class TvModeToggle extends QuickMenuToggle {
     static {
         GObject.registerClass(this);
     }
 
-    private readonly _settings: Gio.Settings;
-    /** Read-only list of the current shortcuts. */
-    private readonly _shortcutLabels = new Map<ShortcutKey, St.Label>();
-
-    constructor(extension: Extension, settings: Gio.Settings) {
+    constructor(extension: Extension) {
         super({
             title: _('TV Mode'),
             iconName: 'video-display-symbolic',
             toggleMode: true,
         });
 
-        this._settings = settings;
-        this.menu.setHeader('video-display-symbolic', _('TV Mode'), _('Remote shortcuts'));
-
-        const shortcuts = new PopupMenu.PopupMenuSection();
-        for (const [key, title] of MENU_SHORTCUTS) {
-            const item = new PopupMenu.PopupBaseMenuItem({reactive: false, can_focus: false});
-            item.add_child(
-                new St.Label({
-                    text: _(title),
-                    x_expand: true,
-                    y_align: Clutter.ActorAlign.CENTER,
-                }),
-            );
-            const value = new St.Label({
-                style_class: 'tvmode-menu-shortcut',
-                y_align: Clutter.ActorAlign.CENTER,
-            });
-            item.add_child(value);
-            this._shortcutLabels.set(key, value);
-            shortcuts.addMenuItem(item);
-        }
-        this.menu.addMenuItem(shortcuts);
-        this._syncShortcuts();
-        const settingsId = this._settings.connect('changed', () => this._syncShortcuts());
-
-        this.menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
+        this.menu.setHeader('video-display-symbolic', _('TV Mode'));
         const prefs = this.menu.addAction(_('TV Mode Settings'), () => {
             Main.panel.closeQuickSettings();
             extension.openPreferences();
         });
         prefs.visible = Main.sessionMode.allowSettings;
-
-        this.connect('destroy', () => this._settings.disconnect(settingsId));
-    }
-
-    private _syncShortcuts(): void {
-        for (const [key, label] of this._shortcutLabels)
-            label.text = formatAccelerator(this._settings.get_strv(key)[0], _('Disabled'));
     }
 }
 
@@ -100,13 +54,13 @@ class TvModeIndicator extends SystemIndicator {
 
     readonly toggle: TvModeToggle;
 
-    constructor(extension: Extension, settings: Gio.Settings) {
+    constructor(extension: Extension) {
         super();
 
         const indicator = this._addIndicator();
         indicator.icon_name = 'video-display-symbolic';
 
-        this.toggle = new TvModeToggle(extension, settings);
+        this.toggle = new TvModeToggle(extension);
         this.toggle.bind_property('checked', indicator, 'visible', GObject.BindingFlags.SYNC_CREATE);
         this.quickSettingsItems.push(this.toggle);
     }
@@ -123,7 +77,7 @@ export default class TvModeExtension extends Extension {
 
     override enable(): void {
         const settings = this.getSettings();
-        const indicator = new TvModeIndicator(this, settings);
+        const indicator = new TvModeIndicator(this);
         this._settings = settings;
         this._indicator = indicator;
         Main.panel.statusArea.quickSettings?.addExternalIndicator(indicator);

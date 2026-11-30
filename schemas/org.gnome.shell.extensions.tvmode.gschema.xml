@@ -11,15 +11,10 @@
       <summary>Intro text</summary>
       <description>Text shown under the TV logo on the black intro screen when TV mode starts.</description>
     </key>
-    <key name="shortcut-close" type="as">
-      <default><![CDATA[['XF86HomePage']]]></default>
-      <summary>Close app</summary>
-      <description>Closes the current app window. The default is a remote's Home button.</description>
-    </key>
     <key name="shortcut-home" type="as">
-      <default><![CDATA[['Menu', 'XF86MenuKB']]]></default>
+      <default><![CDATA[['XF86HomePage']]]></default>
       <summary>Hide app</summary>
-      <description>Hides (minimizes) the open apps and shows the home screen. The default is a remote's Menu button (sent as Menu or XF86MenuKB).</description>
+      <description>Hides (minimizes) the open apps and shows the home screen. The default is a remote's Home button.</description>
     </key>
     <key name="hidden-apps" type="as">
       <default>[]</default>
