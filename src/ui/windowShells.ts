@@ -8,6 +8,9 @@
  * otherwise grown up to its maximum size and centered on the backdrop (a
  * 200x200 window stays 200x200, in the middle of a black screen).
  *
+ * Browser-installed web apps (PWAs) are made fullscreen instead: their
+ * browser-drawn title bar only goes away there (see lib/webApps.ts).
+ *
  * This is "forced": a window that gets unmaximized or moved is put back.
  * Windows that make themselves fullscreen (games, videos) are left alone.
  * Undone by destroy(): backdrops go and maximized windows are restored.
@@ -21,6 +24,7 @@ import St from 'gi://St';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
 import {centerIn, fillsArea} from '../lib/geometry.js';
+import {isWebAppId} from '../lib/webApps.js';
 import {
     MOTIF_ALL_DECORATIONS,
     MOTIF_NO_DECORATIONS,
@@ -62,6 +66,8 @@ export class WindowShells {
     private readonly _shells = new Map<Meta.Window, Shell>();
     /** Windows we maximized. */
     private readonly _maximized = new Set<Meta.Window>();
+    /** Web app windows we made fullscreen. */
+    private readonly _fullscreened = new Set<Meta.Window>();
     /** X11 windows we took the title bar from -> their 'unmanaged' handler. */
     private readonly _undecorated = new Map<Meta.Window, number>();
     /** Window being moved/resized by the user. */
@@ -255,6 +261,11 @@ export class WindowShells {
             win,
             win.connect('notify::monitor', () => this._syncBackdrop(win)),
         );
+        // A web app's id can arrive after its window does.
+        signals.add(
+            win,
+            win.connect('notify::wm-class', () => this._queueFit(win)),
+        );
         signals.add(
             win,
             win.connect('unmanaged', () => this._removeShell(win)),
@@ -270,6 +281,7 @@ export class WindowShells {
         shell.backdrop.destroy();
         this._shells.delete(win);
         this._maximized.delete(win);
+        this._fullscreened.delete(win);
     }
 
     private _syncBackdrop(win: Meta.Window): void {
@@ -309,6 +321,18 @@ export class WindowShells {
     private _fit(win: Meta.Window): boolean {
         const shell = this._shells.get(win);
         if (!shell || win.minimized || win === this._grabbed) return false;
+
+        if (isWebAppId(win.get_wm_class())) {
+            if (!win.is_fullscreen()) {
+                win.make_fullscreen();
+                this._fullscreened.add(win);
+                return false; // settles on the size-changed that follows
+            }
+            const monitor = win.get_monitor();
+            return (
+                monitor < 0 || fillsArea(global.display.get_monitor_geometry(monitor), win.get_frame_rect())
+            );
+        }
         if (win.is_fullscreen()) return true;
 
         const area = win.get_work_area_current_monitor();
@@ -355,6 +379,7 @@ export class WindowShells {
         this._undecorated.clear();
         for (const win of [...this._shells.keys()]) {
             if (this._maximized.has(win) && isMaximized(win)) unmaximize(win);
+            if (this._fullscreened.has(win) && win.is_fullscreen()) win.unmake_fullscreen();
             this._removeShell(win);
         }
     }

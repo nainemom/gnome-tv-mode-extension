@@ -21,6 +21,8 @@ const UUID = 'tvmode@nainemom.github.io';
 const SCHEMA = 'org.gnome.shell.extensions.tvmode';
 const TEST_APP = 'tvmode.test.App';
 const FIXED_APP = 'tvmode.test.Fixed';
+const X11_APP = 'tvmode.test.X11';
+const WEB_APP = 'tvmode.test.WebApp';
 const PREFS_APP = 'org.gnome.Shell.Extensions';
 const BUTTON_LAYOUT = 'appmenu:minimize,close'; // set by in-container.sh
 /** ExtensionState.ENABLED, called ACTIVE since GNOME 48. */
@@ -337,6 +339,50 @@ const tests: Array<[string, () => Promise<void>]> = [
         async () => {
             await closeAll(TEST_APP);
             await waitFor('keyboard focus back on home', focusIsOnHome);
+        },
+    ],
+    [
+        'the title bar GNOME draws for an X11 app is removed',
+        async () => {
+            const app = Shell.AppSystem.get_default().lookup_app(`${X11_APP}.desktop`);
+            assert(app !== null, 'X11 test app not installed');
+            app.activate();
+            const win = await shownWindow(X11_APP);
+            assert(
+                win.get_client_type() === Meta.WindowClientType.X11,
+                'the X11 test app is not running on X11',
+            );
+            await waitFor('the title bar to go', () => !win.decorated);
+            // ...and to stay gone once the window is maximized and settled.
+            const area = win.get_work_area_current_monitor();
+            await waitFor('the window to be maximized', () => {
+                const frame = win.get_frame_rect();
+                return frame.width === area.width && frame.height === area.height;
+            });
+            await sleep(1000);
+            assert(!win.decorated, 'the title bar came back');
+            await closeAll(X11_APP);
+        },
+    ],
+    [
+        'a browser web app (PWA) goes fullscreen, its title bar with it',
+        async () => {
+            const app = Shell.AppSystem.get_default().lookup_app(`${WEB_APP}.desktop`);
+            assert(app !== null, 'web app test app not installed');
+            app.activate();
+            const win = await shownWindow(WEB_APP);
+            await waitFor(`the web app's app id (is '${win.get_wm_class()}')`, () =>
+                win.get_wm_class()?.startsWith('chrome-'),
+            );
+            const monitor = global.display.get_monitor_geometry(win.get_monitor());
+            await waitFor(`a fullscreen window (monitor ${describe(monitor)})`, () => {
+                const frame = win.get_frame_rect();
+                return (
+                    win.is_fullscreen() && frame.width === monitor.width && frame.height === monitor.height
+                );
+            });
+            assert(hasBackdrop(win), 'no black backdrop below the web app');
+            await closeAll(WEB_APP);
         },
     ],
     [

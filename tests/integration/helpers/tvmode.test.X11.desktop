@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=TV X11 App
+Comment=An X11 window with the title bar drawn by GNOME (like a Tauri AppImage)
+Exec=env GDK_BACKEND=x11 GTK_CSD=0 gjs -m @HELPERS@/window.js --x11
+Icon=applications-utilities
+NoDisplay=true

@@ -4,10 +4,12 @@ import Meta from 'gi://Meta';
 import Shell from 'gi://Shell';
 
 import {
+    APPIMAGE_HEADER_SIZE,
     CHROMIUM_MARKERS,
     ELECTRON_NO_TITLE_BAR,
     findExecProgram,
     insertAfterProgram,
+    isAppImageHeader,
     scriptPaths,
 } from '../lib/exec.js';
 import {DesktopAppInfo} from './compat.js';
@@ -29,6 +31,8 @@ export function isAppWindow(win: Meta.Window): boolean {
 }
 
 const MAX_SCRIPT_SIZE = 64 * 1024;
+/** A probe that takes longer than this is given up on (not Electron). */
+const APPIMAGE_PROBE_TIMEOUT = 5; // seconds
 const electronApps = new Map<string, boolean>(); // app id -> is Electron
 
 /** A program name or path, with symlinks followed (/usr/bin/slack -> /usr/lib/slack/slack). */
@@ -73,10 +77,84 @@ function loadContents(file: Gio.File): Promise<Uint8Array> {
     });
 }
 
+/** The first bytes of a file, or none if it can't be read. */
+function readHeader(path: string): Uint8Array {
+    try {
+        const stream = Gio.File.new_for_path(path).read(null);
+        try {
+            return stream.read_bytes(APPIMAGE_HEADER_SIZE, null).toArray();
+        } finally {
+            stream.close(null);
+        }
+    } catch {
+        return new Uint8Array();
+    }
+}
+
+/** Deletes a folder and everything in it. */
+function deleteTree(file: Gio.File): void {
+    try {
+        const children = file.enumerate_children(
+            'standard::name',
+            Gio.FileQueryInfoFlags.NOFOLLOW_SYMLINKS,
+            null,
+        );
+        for (let info = children.next_file(null); info; info = children.next_file(null))
+            deleteTree(file.get_child(info.get_name()));
+        children.close(null);
+    } catch {
+        // not a folder
+    }
+    try {
+        file.delete(null);
+    } catch {
+        // already gone
+    }
+}
+
+/**
+ * An AppImage with Electron inside: asks the AppImage to extract just
+ * Chromium's marker file (it can, without mounting; a few ms) into a
+ * temporary folder, and looks for it there.
+ */
+async function isElectronAppImage(path: string): Promise<boolean> {
+    const dir = Gio.File.new_for_path(GLib.dir_make_tmp('tvmode-probe-XXXXXX'));
+    const cancellable = new Gio.Cancellable();
+    const timeoutId = GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT, APPIMAGE_PROBE_TIMEOUT, () => {
+        cancellable.cancel();
+        return GLib.SOURCE_REMOVE;
+    });
+    try {
+        const launcher = new Gio.SubprocessLauncher({
+            flags: Gio.SubprocessFlags.STDOUT_SILENCE | Gio.SubprocessFlags.STDERR_SILENCE,
+        });
+        launcher.set_cwd(dir.get_path() ?? '/');
+        const marker = CHROMIUM_MARKERS[0] ?? '';
+        const proc = launcher.spawnv([path, '--appimage-extract', marker]);
+        await new Promise<void>(resolve => {
+            proc.wait_async(cancellable, (_p, result) => {
+                try {
+                    proc.wait_finish(result);
+                } catch {
+                    proc.force_exit(); // timed out
+                }
+                resolve();
+            });
+        });
+        return dir.get_child('squashfs-root').get_child(marker).query_exists(null);
+    } catch {
+        return false;
+    } finally {
+        GLib.source_remove(timeoutId);
+        deleteTree(dir);
+    }
+}
+
 async function isElectronProgram(program: string): Promise<boolean> {
     const path = resolveProgram(program);
     if (!path || !GLib.file_test(path, GLib.FileTest.IS_REGULAR)) return false;
     if (isChromiumDir(GLib.path_get_dirname(path))) return true;
+    if (isAppImageHeader(readHeader(path))) return isElectronAppImage(path);
 
     // A launcher script (like /usr/bin/code): check the paths it mentions.
     try {

@@ -48,3 +48,24 @@ export function scriptPaths(text: string): string[] {
     if (!text.startsWith('#!')) return [];
     return Array.from(text.matchAll(/\/[\w.+/-]+/g), match => match[0]);
 }
+
+/** Bytes needed to tell an AppImage by its header (see isAppImageHeader). */
+export const APPIMAGE_HEADER_SIZE = 11;
+
+/**
+ * True for an AppImage: an ELF file with the AppImage magic ("AI" and the
+ * format version, 1 or 2) at offset 8. Its files (Chromium's, for an
+ * Electron app) are packed inside, so they can't be seen next to it.
+ */
+export function isAppImageHeader(bytes: Uint8Array): boolean {
+    return (
+        bytes.length >= APPIMAGE_HEADER_SIZE &&
+        bytes[0] === 0x7f &&
+        bytes[1] === 0x45 && // E
+        bytes[2] === 0x4c && // L
+        bytes[3] === 0x46 && // F
+        bytes[8] === 0x41 && // A
+        bytes[9] === 0x49 && // I
+        (bytes[10] === 1 || bytes[10] === 2)
+    );
+}
