@@ -59,8 +59,6 @@ export class TvMode {
     private _regrabId = 0;
     /** Windows hidden by hand on going home (Mutter won't minimize them) -> unmanaged handler id. */
     private readonly _parked = new Map<Meta.Window, number>();
-    /** Windows fading out on going home, hidden once faded. */
-    private readonly _hiding = new Set<Meta.Window>();
 
     constructor(settings: Gio.Settings) {
         this._settings = settings;
@@ -99,8 +97,6 @@ export class TvMode {
             display,
             display.connect('notify::focus-window', () => {
                 const win = display.focus_window;
-                // Brought back while fading out on going home: stay.
-                if (win && this._hiding.delete(win)) this._running?.shells.fadeIn(win);
                 if (win && this._parked.has(win)) {
                     // An app tile was picked (the launch shell is up): that's
                     // the user bringing it back. Otherwise it's Mutter handing
@@ -129,14 +125,7 @@ export class TvMode {
             wm,
             wm.connect('map', (_wm, actor) => this._onMap(actor)),
         );
-        this._signals.add(
-            wm,
-            wm.connect('unminimize', (_wm, actor) => {
-                const win = actor.get_meta_window();
-                if (win) this._running?.shells.fadeIn(win);
-                this._queueSync();
-            }),
-        );
+        this._signals.add(wm, wm.connect('unminimize', queueSync));
         this._signals.add(wm, wm.connect('minimize', queueSync));
         this._signals.add(wm, wm.connect('destroy', queueSync));
         this._signals.add(Main.sessionMode, Main.sessionMode.connect('updated', queueSync));
@@ -214,7 +203,6 @@ export class TvMode {
         this._windowButtons.restore();
         running?.shells.destroy();
         for (const win of [...this._parked.keys()]) this._unpark(win);
-        this._hiding.clear();
     }
 
     // ---- Windows ----
@@ -282,9 +270,7 @@ export class TvMode {
     /** App windows the user can currently see on this workspace. */
     private _visibleWindows(): Meta.Window[] {
         const ws = global.workspace_manager.get_active_workspace();
-        return ws
-            .list_windows()
-            .filter(w => isAppWindow(w) && !w.minimized && !this._parked.has(w) && !this._hiding.has(w));
+        return ws.list_windows().filter(w => isAppWindow(w) && !w.minimized && !this._parked.has(w));
     }
 
     /**
@@ -323,7 +309,6 @@ export class TvMode {
         delete (win as ActivatableWindow).activate;
         const actor = win.get_compositor_private();
         if (actor instanceof Meta.WindowActor) actor.show();
-        this._running?.shells.fadeIn(win);
         this._queueSync();
     }
 
@@ -370,24 +355,15 @@ export class TvMode {
     // ---- Home ----
 
     /**
-     * Fade out and minimize the visible windows, and put the keyboard on
-     * the tile of the one that was in front. They count as gone right away
-     * (home takes the keys, the top bar shows), and stay if brought back
-     * while fading (see the focus handler).
+     * Minimize the visible windows and put the keyboard on the tile of the
+     * one that was in front.
      */
     private _goHome(): void {
         const running = this._running;
         if (!running) return;
         running.shells.endLaunch();
         const front = global.display.focus_window;
-        for (const win of this._visibleWindows()) {
-            this._hiding.add(win);
-            running.shells.fadeOut(win, () => {
-                if (!this._hiding.delete(win)) return;
-                this._minimize(win);
-                this._queueSync();
-            });
-        }
+        for (const win of this._visibleWindows()) this._minimize(win);
         if (front && isAppWindow(front)) running.home.focusWindow(front);
         else running.home.focusDefault();
         this._queueSync();
