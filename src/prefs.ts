@@ -24,7 +24,7 @@ const SHORTCUTS: readonly Shortcut[] = [
     {
         key: 'shortcut-home',
         title: 'Hide app',
-        subtitle: 'Hide the open apps and show the home screen, like the Super key',
+        subtitle: 'Hide the open apps and show the home screen; on home, lock the screen',
     },
 ];
 
