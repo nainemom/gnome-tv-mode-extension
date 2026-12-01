@@ -369,6 +369,18 @@ export class TvMode {
         this._queueSync();
     }
 
+    /**
+     * The Home shortcut: from an app, go home; already home with nothing
+     * in front (and nothing starting), lock the screen.
+     */
+    private _homeOrLock(): void {
+        const running = this._running;
+        if (!running) return;
+        const atHome = this._visibleWindows().length === 0 && !running.shells.launching;
+        if (atHome && !this._intro) Main.screenShield?.lock(true);
+        else this._goHome();
+    }
+
     /** Back from home: bring back the most recently used window, if any. */
     private _resume(): void {
         const ws = global.workspace_manager.get_active_workspace();
@@ -426,7 +438,7 @@ export class TvMode {
     private _grabShortcuts(): void {
         this._ungrabShortcuts();
         const shortcuts: Record<ShortcutKey, () => void> = {
-            'shortcut-home': () => this._goHome(),
+            'shortcut-home': () => this._homeOrLock(),
         };
         this._keybindings.apply(Object.keys(shortcuts).flatMap(key => this._settings.get_strv(key)));
         let pending: Array<readonly [string, () => void]> = [];

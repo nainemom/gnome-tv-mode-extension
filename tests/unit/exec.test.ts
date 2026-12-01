@@ -1,6 +1,12 @@
 import {describe, expect, it} from 'vitest';
 
-import {ELECTRON_NO_TITLE_BAR, findExecProgram, insertAfterProgram, scriptPaths} from '../../src/lib/exec.js';
+import {
+    ELECTRON_NO_TITLE_BAR,
+    findExecProgram,
+    insertAfterProgram,
+    isAppImageHeader,
+    scriptPaths,
+} from '../../src/lib/exec.js';
 
 describe('findExecProgram', () => {
     it('finds a plain program', () => {
@@ -55,5 +61,23 @@ describe('scriptPaths', () => {
 
     it('ignores files that are not scripts', () => {
         expect(scriptPaths('\x7fELF /usr/lib/x')).toEqual([]);
+    });
+});
+
+describe('isAppImageHeader', () => {
+    const elf = [0x7f, 0x45, 0x4c, 0x46, 2, 1, 1, 0];
+
+    it('accepts both AppImage formats', () => {
+        expect(isAppImageHeader(Uint8Array.from([...elf, 0x41, 0x49, 2]))).toBe(true);
+        expect(isAppImageHeader(Uint8Array.from([...elf, 0x41, 0x49, 1]))).toBe(true);
+    });
+
+    it('rejects a plain ELF binary, another magic, or too few bytes', () => {
+        expect(isAppImageHeader(Uint8Array.from([...elf, 0, 0, 0]))).toBe(false);
+        expect(isAppImageHeader(Uint8Array.from([...elf, 0x41, 0x49, 3]))).toBe(false);
+        expect(
+            isAppImageHeader(Uint8Array.from([0x23, 0x21, 0x2f, 0x62, ...elf.slice(4), 0x41, 0x49, 2])),
+        ).toBe(false);
+        expect(isAppImageHeader(Uint8Array.from(elf))).toBe(false);
     });
 });
