@@ -89,13 +89,25 @@ interface Entry {
     readonly win: Meta.Window | null;
 }
 
+/**
+ * A row of tiles. Rows are made once and kept; a refresh only adds, drops
+ * and reorders tiles, so the tile with the keyboard focus stays put.
+ */
 interface Row {
     readonly key: string;
     readonly section: St.BoxLayout;
     readonly scrollView: St.ScrollView;
-    readonly items: TvTile[];
+    readonly box: St.BoxLayout;
+    readonly size: TileSize;
     /** Kept out of sight until the keyboard moves onto it. */
     readonly onlyWhenFocused: boolean;
+    items: TvTile[];
+    /** Tiles still on screen while the row collapses away (open apps row). */
+    leaving: TvTile[];
+}
+
+function tileId(app: Shell.App, win: Meta.Window | null): string {
+    return win ? `window:${win.get_id()}` : app.get_id();
 }
 
 export class TvHome {
@@ -111,12 +123,12 @@ export class TvHome {
     private readonly _signals = new SignalTracker();
     private readonly _topSpace = new St.Widget();
     private readonly _hero = new HeroWallpaper();
-    private _rows: Row[] = [];
+    private readonly _rows: Row[] = [];
     /** The last focused tile: its row key and focusId. */
     private _lastFocus: {row: string; id: string} | null = null;
-    /** The open apps row while it collapses away after its last window closed. */
-    private _closingWindows: St.BoxLayout | null = null;
-    private _rebuildId = 0;
+    private _refreshId = 0;
+    /** Make every tile again on the next refresh (apps installed or changed). */
+    private _remakeTiles = false;
 
     constructor(settings: Gio.Settings, onLaunch: () => void) {
         this._settings = settings;
@@ -140,6 +152,12 @@ export class TvHome {
             x_expand: true,
         });
         this._scrollView.child = this._list;
+        this._list.add_child(this._topSpace);
+        // No title on open apps and pinned: the tiles speak for themselves.
+        this._addRow('windows', null);
+        this._addRow('pinned', null, {size: 'large'});
+        for (const row of CATEGORY_ROWS) this._addRow(row.title, _(row.title));
+        this._addRow('hidden', _('Hidden'), {size: 'small', onlyWhenFocused: true});
         this.actor.add_child(this._scrollView);
         this._bgGroup.add_child(this.actor);
         this._bgGroup.insert_child_below(this._hero.actor, this.actor);
@@ -147,7 +165,13 @@ export class TvHome {
         const invalidate = (): void => this._invalidate();
         const relayout = (): void => this._relayout();
         const signals = this._signals;
-        signals.add(this._appSystem, this._appSystem.connect('installed-changed', invalidate));
+        signals.add(
+            this._appSystem,
+            this._appSystem.connect('installed-changed', () => {
+                this._remakeTiles = true;
+                this._invalidate();
+            }),
+        );
         signals.add(this._appSystem, this._appSystem.connect('app-state-changed', invalidate));
         signals.add(this._favorites, this._favorites.connect('changed', invalidate));
         // Open apps row: windows coming and going (closing is watched per tile).
@@ -202,14 +226,14 @@ export class TvHome {
         this._blurWallpapers();
 
         this._relayout();
-        this._rebuild();
+        this._refresh(false);
     }
 
     destroy(): void {
         this._signals.disconnectAll();
         this._hero.destroy();
-        if (this._rebuildId) GLib.source_remove(this._rebuildId);
-        this._rebuildId = 0;
+        if (this._refreshId) GLib.source_remove(this._refreshId);
+        this._refreshId = 0;
         for (const child of this._bgGroup.get_children()) {
             for (const name of [BLUR_EFFECT, GRAY_EFFECT, DIM_EFFECT]) child.remove_effect_by_name(name);
         }
@@ -278,8 +302,7 @@ export class TvHome {
      * high as the last one.
      */
     private _rowsHeight(count: number): number {
-        const heights = this._rows
-            .filter(row => row.section.visible)
+        const heights = this._shownRows()
             .slice(0, Math.ceil(count))
             .map(row => row.section.get_preferred_height(-1)[1]);
         const last = heights.at(-1);
@@ -301,162 +324,42 @@ export class TvHome {
         return this.actor.contains(focus) || this._panelItems().some(item => item.contains(focus));
     }
 
+    /** Rows that have tiles, shown or (hidden row) waiting to be. */
+    private _filledRows(): Row[] {
+        return this._rows.filter(row => row.items.length > 0);
+    }
+
+    private _shownRows(): Row[] {
+        return this._filledRows().filter(row => row.section.visible);
+    }
+
     private _invalidate(): void {
-        if (this._rebuildId) return;
-        this._rebuildId = GLib.idle_add(GLib.PRIORITY_DEFAULT_IDLE, () => {
-            this._rebuildId = 0;
+        if (this._refreshId) return;
+        this._refreshId = GLib.idle_add(GLib.PRIORITY_DEFAULT_IDLE, () => {
+            this._refreshId = 0;
+            const hadFocus = this.hasFocus();
+            this._refresh(true);
+            // Only when the focused tile went away: moving the focus
+            // otherwise makes it blink and scroll.
             const focus = global.stage.key_focus;
-            const hadFocus = focus !== null && this.actor.contains(focus);
-            this._rebuild();
-            if (hadFocus) this.focusDefault();
+            const onTile =
+                focus !== null && this._navRows().some(items => items.some(i => i.contains(focus)));
+            if (hadFocus && !onTile) this.focusDefault();
             return GLib.SOURCE_REMOVE;
         });
     }
 
-    // ---- Building rows ----
-
-    private _rebuild(): void {
-        // The open apps row as it is now (maybe mid-animation), kept out of
-        // the teardown so _animateWindowsRow() can carry on from it.
-        const oldRow = this._rows.find(row => row.key === 'windows');
-        const before = this._closingWindows ?? oldRow?.section ?? null;
-        this._closingWindows = null;
-        const from = before && {
-            height: before.height,
-            opacity: before.opacity,
-            moving: before.get_transition('height') !== null,
-        };
-        if (before) {
-            before.remove_all_transitions();
-            this._list.remove_child(before);
-        }
-        // Its tiles stay on screen while it collapses, but are done with.
-        for (const tile of oldRow?.items ?? []) {
-            tile.reactive = false;
-            tile.can_focus = false;
-        }
-
-        if (this._topSpace.get_parent()) this._list.remove_child(this._topSpace);
-        this._list.destroy_all_children();
-        this._list.add_child(this._topSpace);
-        this._rows = [];
-
-        const hiddenIds = new Set(this._settings.get_strv('hidden-apps'));
-        const shown = (app: Shell.App): boolean => !hiddenIds.has(app.get_id());
-
-        const installed = this._appSystem
-            .get_installed()
-            .filter(info => info.should_show())
-            .flatMap(info => {
-                const id = info.get_id();
-                const app = id ? this._appSystem.lookup_app(id) : null;
-                return app ? [app] : [];
-            })
-            .sort((a, b) => a.get_name().localeCompare(b.get_name()));
-
-        // Every open window, from all workspaces, most recently used first.
-        const tracker = Shell.WindowTracker.get_default();
-        const windows = global.display
-            .get_tab_list(Meta.TabList.NORMAL, null)
-            .filter(isAppWindow)
-            .flatMap((win): Entry[] => {
-                const app = tracker.get_window_app(win);
-                return app ? [{app, win}] : [];
-            });
-        // No title: the window previews speak for themselves.
-        this._addRow('windows', null, windows);
-        // The apps pinned to GNOME's dash ("Pin to Dash" in a tile's menu).
-        this._addRow('pinned', null, this._favorites.getFavorites().filter(shown).map(appEntry), {
-            size: 'large',
-        });
-
-        const visible = installed.filter(shown);
-        const rows = groupByCategory(visible, app => app.get_app_info()?.get_categories());
-        CATEGORY_ROWS.forEach((row, i) => {
-            this._addRow(row.title, _(row.title), (rows[i] ?? []).map(appEntry));
-        });
-
-        // Hidden apps that are still installed (and not hidden by the system).
-        this._addRow('hidden', _('Hidden'), installed.filter(app => !shown(app)).map(appEntry), {
-            size: 'small',
-            onlyWhenFocused: true,
-        });
-        this._animateWindowsRow(before, from, this._rows.find(row => row.key === 'windows')?.section ?? null);
-    }
-
-    /**
-     * Grow the open apps row in when it shows up and collapse it away when
-     * it goes (`before` and `after` are its section before and after a
-     * rebuild), easing the space above along so the rows below glide
-     * instead of jumping. Otherwise just size the space above.
-     */
-    private _animateWindowsRow(
-        before: St.BoxLayout | null,
-        from: {height: number; opacity: number; moving: boolean} | null,
-        after: St.BoxLayout | null,
-    ): void {
-        const slot = after ?? before;
-        if (before && after) before.destroy();
-        else if (before) this._list.insert_child_above(before, this._topSpace);
-
-        const target = this._topSpaceTarget();
-        if (!slot || (before && after && !from?.moving)) {
-            this._syncTopSpace();
-            return;
-        }
-        if (!after) this._closingWindows = slot;
-
-        // The list's spacing comes and goes with the row: make up for it.
-        const spacing = this._list.get_theme_node().get_length('spacing');
-        this._topSpace.remove_transition('height');
-        this._topSpace.height -= before ? 0 : spacing;
-        this._topSpace.ease({
-            height: target + (after ? 0 : spacing),
-            duration: SCROLL_TIME,
-            mode: Clutter.AnimationMode.EASE_OUT_QUAD,
-        });
-
-        const toHeight = after ? after.get_preferred_height(-1)[1] : 0;
-        slot.clip_to_allocation = true;
-        slot.height = from?.height ?? 0;
-        slot.opacity = from?.opacity ?? 0;
-        slot.ease({
-            height: toHeight,
-            opacity: after ? 255 : 0,
-            duration: SCROLL_TIME,
-            mode: Clutter.AnimationMode.EASE_OUT_QUAD,
-            onComplete: () => {
-                if (after) {
-                    slot.height = -1;
-                    slot.clip_to_allocation = false;
-                } else {
-                    slot.destroy();
-                    this._closingWindows = null;
-                }
-                this._syncTopSpace();
-            },
-        });
-    }
-
-    /** Hide the app from home's app rows, or bring it back. */
-    private _setHidden(app: Shell.App, hide: boolean): void {
-        const id = app.get_id();
-        const ids = this._settings.get_strv('hidden-apps').filter(other => other !== id);
-        if (hide) ids.push(id);
-        this._settings.set_strv('hidden-apps', ids);
-    }
+    // ---- Rows ----
 
     private _addRow(
         key: string,
         title: string | null,
-        entries: readonly Entry[],
         {size = 'normal' as TileSize, onlyWhenFocused = false} = {},
     ): void {
-        if (entries.length === 0) return;
-
         const section = new St.BoxLayout({
             ...verticalBox(),
             style_class: 'tvmode-section',
+            visible: false,
         });
         if (title) section.add_child(new St.Label({style_class: 'tvmode-section-title', text: title}));
 
@@ -479,31 +382,179 @@ export class TvHome {
         scrollView.child = box;
         section.add_child(scrollView);
 
-        const row: Row = {key, section, scrollView, items: [], onlyWhenFocused};
-        if (onlyWhenFocused) section.hide();
-        for (const {app, win} of entries) {
-            const tile = new TvTile(app, win, {size});
-            tile.onLaunch = this._onLaunch;
-            if (!win) {
-                const isHidden = this._settings.get_strv('hidden-apps').includes(app.get_id());
-                tile.menuAction = {
-                    label: isHidden ? _('Unhide') : _('Hide'),
-                    activate: () => this._setHidden(app, !isHidden),
-                };
-            } else {
-                const id = win.connect('unmanaged', () => this._invalidate());
-                tile.connect('destroy', () => win.disconnect(id));
-            }
-            tile.connect('key-focus-in', () => {
-                this._lastFocus = {row: key, id: tile.focusId};
-                this._scrollToTile(row, tile);
-            });
-            box.add_child(tile);
-            row.items.push(tile);
-        }
-
-        this._rows.push(row);
+        this._rows.push({key, section, scrollView, box, size, onlyWhenFocused, items: [], leaving: []});
         this._list.add_child(section);
+    }
+
+    private _row(key: string): Row | undefined {
+        return this._rows.find(row => row.key === key);
+    }
+
+    /** Bring every row up to date. `animate`: grow/collapse the open apps row. */
+    private _refresh(animate: boolean): void {
+        const hiddenIds = new Set(this._settings.get_strv('hidden-apps'));
+        const shown = (app: Shell.App): boolean => !hiddenIds.has(app.get_id());
+
+        const installed = this._appSystem
+            .get_installed()
+            .filter(info => info.should_show())
+            .flatMap(info => {
+                const id = info.get_id();
+                const app = id ? this._appSystem.lookup_app(id) : null;
+                return app ? [app] : [];
+            })
+            .sort((a, b) => a.get_name().localeCompare(b.get_name()));
+
+        // Every open window, from all workspaces, most recently used first.
+        const tracker = Shell.WindowTracker.get_default();
+        const windows = global.display
+            .get_tab_list(Meta.TabList.NORMAL, null)
+            .filter(isAppWindow)
+            .flatMap((win): Entry[] => {
+                const app = tracker.get_window_app(win);
+                return app ? [{app, win}] : [];
+            });
+
+        const entries = new Map<string, readonly Entry[]>([
+            ['windows', windows],
+            // The apps pinned to GNOME's dash ("Pin to Dash" in a tile's menu).
+            ['pinned', this._favorites.getFavorites().filter(shown).map(appEntry)],
+            // Hidden apps that are still installed (and not hidden by the system).
+            ['hidden', installed.filter(app => !shown(app)).map(appEntry)],
+        ]);
+        const byCategory = groupByCategory(installed.filter(shown), app =>
+            app.get_app_info()?.get_categories(),
+        );
+        CATEGORY_ROWS.forEach((row, i) => {
+            entries.set(row.title, (byCategory[i] ?? []).map(appEntry));
+        });
+
+        const remake = this._remakeTiles;
+        this._remakeTiles = false;
+        const windowsRow = this._row('windows');
+        const windowsShown = !!windowsRow && windowsRow.items.length > 0;
+        for (const row of this._rows) this._setTiles(row, entries.get(row.key) ?? [], remake);
+
+        if (windowsRow && animate && windowsShown !== windowsRow.items.length > 0)
+            this._animateWindowsRow(windowsRow);
+        else {
+            // No animation (first build): just show it.
+            if (windowsRow?.items.length) windowsRow.section.show();
+            if (!this._topSpace.get_transition('height')) this._syncTopSpace();
+        }
+    }
+
+    /** Give the row one tile per entry, in order, reusing the tiles it has. */
+    private _setTiles(row: Row, entries: readonly Entry[], remake: boolean): void {
+        const old = new Map(row.items.map(tile => [tile.focusId, tile]));
+        const items = entries.map(({app, win}) => {
+            const tile = remake ? undefined : old.get(tileId(app, win));
+            if (tile && tile.app === app) {
+                old.delete(tile.focusId);
+                return tile;
+            }
+            return this._createTile(row, app, win);
+        });
+        // The open apps row collapsing away keeps its last tiles until it's gone.
+        if (row.key === 'windows' && items.length === 0) {
+            for (const tile of old.values()) {
+                tile.reactive = false;
+                tile.can_focus = false;
+                row.leaving.push(tile);
+            }
+        } else {
+            for (const tile of [...old.values(), ...row.leaving]) tile.destroy();
+            row.leaving = [];
+        }
+        items.forEach((tile, i) => {
+            if (row.box.get_child_at_index(i) !== tile) row.box.set_child_at_index(tile, i);
+        });
+        row.items = items;
+
+        if (items.length === 0 && row.leaving.length === 0) row.section.hide();
+        else if (!row.onlyWhenFocused && row.key !== 'windows') row.section.show();
+    }
+
+    private _createTile(row: Row, app: Shell.App, win: Meta.Window | null): TvTile {
+        const tile = new TvTile(app, win, {size: row.size});
+        tile.onLaunch = this._onLaunch;
+        if (!win) {
+            const isHidden = row.key === 'hidden';
+            tile.menuAction = {
+                label: isHidden ? _('Unhide') : _('Hide'),
+                activate: () => this._setHidden(app, !isHidden),
+            };
+        } else {
+            const id = win.connect('unmanaged', () => this._invalidate());
+            tile.connect('destroy', () => win.disconnect(id));
+        }
+        tile.connect('key-focus-in', () => {
+            this._lastFocus = {row: row.key, id: tile.focusId};
+            this._scrollToTile(row, tile);
+        });
+        row.box.add_child(tile);
+        return tile;
+    }
+
+    /**
+     * Grow the open apps row in when its first window shows up and collapse
+     * it away when its last one goes (from wherever it is, if it was still
+     * moving), easing the space above along so the rows below glide instead
+     * of jumping.
+     */
+    private _animateWindowsRow(row: Row): void {
+        const section = row.section;
+        const show = row.items.length > 0;
+        const wasVisible = section.visible;
+        const fromHeight = wasVisible ? section.height : 0;
+        const fromOpacity = wasVisible ? section.opacity : 0;
+        section.remove_all_transitions();
+        if (show) {
+            section.height = -1;
+            section.show();
+        }
+        // With the row at its full size (or already left out when going).
+        const target = this._topSpaceTarget();
+        const toHeight = show ? section.get_preferred_height(-1)[1] : 0;
+
+        // The list's spacing comes and goes with the row: make up for it.
+        const spacing = this._list.get_theme_node().get_length('spacing');
+        this._topSpace.remove_transition('height');
+        if (!wasVisible) this._topSpace.height -= spacing;
+        this._topSpace.ease({
+            height: target + (show ? 0 : spacing),
+            duration: SCROLL_TIME,
+            mode: Clutter.AnimationMode.EASE_OUT_QUAD,
+        });
+
+        section.clip_to_allocation = true;
+        section.height = fromHeight;
+        section.opacity = fromOpacity;
+        section.ease({
+            height: toHeight,
+            opacity: show ? 255 : 0,
+            duration: SCROLL_TIME,
+            mode: Clutter.AnimationMode.EASE_OUT_QUAD,
+            onComplete: () => {
+                if (!show) {
+                    section.hide();
+                    section.opacity = 255;
+                    for (const tile of row.leaving) tile.destroy();
+                    row.leaving = [];
+                }
+                section.height = -1;
+                section.clip_to_allocation = false;
+                this._syncTopSpace();
+            },
+        });
+    }
+
+    /** Hide the app from home's app rows, or bring it back. */
+    private _setHidden(app: Shell.App, hide: boolean): void {
+        const id = app.get_id();
+        const ids = this._settings.get_strv('hidden-apps').filter(other => other !== id);
+        if (hide) ids.push(id);
+        this._settings.set_strv('hidden-apps', ids);
     }
 
     /** Show a row kept out of sight, laid out at once so it can be measured and focused. */
@@ -556,7 +607,7 @@ export class TvHome {
 
         const vadjustment = this._scrollView.vadjustment;
         const top =
-            this._rows.indexOf(row) < UNSCROLLED_ROWS
+            this._filledRows().indexOf(row) < UNSCROLLED_ROWS
                 ? 0
                 : row.section.get_allocation_box().y1 - ROW_SNAP_OFFSET;
         scrollIntoView(vadjustment, top, top + vadjustment.page_size, 0);
@@ -614,7 +665,8 @@ export class TvHome {
 
     focusDefault(): void {
         const last = this._lastFocus;
-        const row = this._rows.find(r => r.key === last?.row) ?? this._rows[0];
+        const filled = this._filledRows();
+        const row = filled.find(r => r.key === last?.row) ?? filled[0];
         if (row) this._reveal(row);
         const item = row?.items.find(i => i.focusId === last?.id) ?? row?.items[0];
         (item ?? this._panelItems()[0])?.grab_key_focus();

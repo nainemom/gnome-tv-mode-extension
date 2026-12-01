@@ -11,9 +11,6 @@
  * This is "forced": a window that gets unmaximized or moved is put back.
  * Windows that make themselves fullscreen (games, videos) are left alone.
  * Undone by destroy(): backdrops go and maximized windows are restored.
- *
- * Windows fade in when they show up or come back, and fade out (with
- * their backdrop) when sent home: fadeIn() and fadeOut().
  */
 import Clutter from 'gi://Clutter';
 import Gio from 'gi://Gio';
@@ -36,11 +33,6 @@ import {SignalTracker} from './signals.js';
 
 const LAUNCH_TIMEOUT = 20; // seconds of black screen for an app that never shows up
 const REVEAL_TIMEOUT = 1500; // ms: show a new window anyway if it never settles
-const FADE_TIME = 250; // ms
-
-function fade(actor: Clutter.Actor, opacity: number, onComplete: () => void = () => undefined): void {
-    actor.ease({opacity, duration: FADE_TIME, mode: Clutter.AnimationMode.EASE_OUT_QUAD, onComplete});
-}
 
 interface Shell {
     readonly backdrop: St.Widget;
@@ -127,14 +119,13 @@ export class WindowShells {
      */
     startLaunch(): void {
         if (!this._launch) {
-            this._launch = new St.Widget({style_class: 'tvmode-window-shell', reactive: true, opacity: 0});
+            this._launch = new St.Widget({style_class: 'tvmode-window-shell', reactive: true});
             global.window_group.insert_child_above(this._launch, Main.layoutManager._backgroundGroup);
             const monitor = Main.layoutManager.primaryMonitor;
             if (monitor) {
                 this._launch.set_position(monitor.x, monitor.y);
                 this._launch.set_size(monitor.width, monitor.height);
             }
-            fade(this._launch, 255);
         }
         if (this._launchTimeoutId) GLib.source_remove(this._launchTimeoutId);
         this._launchTimeoutId = GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT, LAUNCH_TIMEOUT, () => {
@@ -148,9 +139,8 @@ export class WindowShells {
     endLaunch(): void {
         if (this._launchTimeoutId) GLib.source_remove(this._launchTimeoutId);
         this._launchTimeoutId = 0;
-        const launch = this._launch;
+        this._launch?.destroy();
         this._launch = null;
-        if (launch) fade(launch, 0, () => launch.destroy());
     }
 
     /**
@@ -221,47 +211,8 @@ export class WindowShells {
         win.disconnect(pending.unmanagedId);
         this._pending.delete(win);
         const actor = windowActor(win);
-        if (actor) fade(actor, 255);
+        if (actor) actor.opacity = 255;
         this._onChange();
-    }
-
-    /** The window's actor and its backdrop, the ones that fade. */
-    private _fadeActors(win: Meta.Window): Clutter.Actor[] {
-        const actor = windowActor(win);
-        if (!actor) return [];
-        const backdrop = this._shells.get(win)?.backdrop;
-        return backdrop ? [actor, backdrop] : [actor];
-    }
-
-    /**
-     * Fade in a window that just came back (unminimized, unparked), or one
-     * fading out (fadeOut), from where it is.
-     */
-    fadeIn(win: Meta.Window): void {
-        if (this._pending.has(win)) return; // _reveal() shows it once fitted
-        for (const actor of this._fadeActors(win)) {
-            if (!actor.get_transition('opacity')) actor.opacity = 0;
-            fade(actor, 255);
-        }
-    }
-
-    /**
-     * Fade out a window and its backdrop, then call `onDone` (which hides
-     * the window) and make them opaque again for when it comes back. A
-     * fadeIn() meanwhile cancels it: `onDone` is not called.
-     */
-    fadeOut(win: Meta.Window, onDone: () => void): void {
-        const actors = this._fadeActors(win);
-        const [first, ...rest] = actors;
-        if (!first || this._pending.has(win)) {
-            onDone();
-            return;
-        }
-        for (const actor of rest) fade(actor, 0);
-        fade(first, 0, () => {
-            onDone();
-            for (const actor of actors) actor.opacity = 255;
-        });
     }
 
     /** Give a (shown) app window its shell and its size. Safe to call again. */
