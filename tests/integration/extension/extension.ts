@@ -23,6 +23,7 @@ const TEST_APP = 'tvmode.test.App';
 const FIXED_APP = 'tvmode.test.Fixed';
 const X11_APP = 'tvmode.test.X11';
 const WEB_APP = 'tvmode.test.WebApp';
+const SITE_APP = 'tvmode.test.SiteApp';
 const PREFS_APP = 'org.gnome.Shell.Extensions';
 const BUTTON_LAYOUT = 'appmenu:minimize,close'; // set by in-container.sh
 /** ExtensionState.ENABLED, called ACTIVE since GNOME 48. */
@@ -364,15 +365,21 @@ const tests: Array<[string, () => Promise<void>]> = [
             await closeAll(X11_APP);
         },
     ],
-    [
-        'a browser web app (PWA) goes fullscreen, its title bar with it',
+    ...(
+        [
+            ['a browser web app (PWA)', WEB_APP, 'chrome-agimnkijcaahngcdmfeangaknmldooml-Default'],
+            ['a site opened as an app (--app=URL)', SITE_APP, 'brave-google.com__-Default'],
+        ] as const
+    ).map(([kind, appId, windowAppId]): [string, () => Promise<void>] => [
+        `${kind} goes fullscreen, its title bar with it`,
         async () => {
-            const app = Shell.AppSystem.get_default().lookup_app(`${WEB_APP}.desktop`);
-            assert(app !== null, 'web app test app not installed');
+            const app = Shell.AppSystem.get_default().lookup_app(`${appId}.desktop`);
+            assert(app !== null, `${appId} test app not installed`);
             app.activate();
-            const win = await shownWindow(WEB_APP);
-            await waitFor(`the web app's app id (is '${win.get_wm_class()}')`, () =>
-                win.get_wm_class()?.startsWith('chrome-'),
+            const win = await shownWindow(appId);
+            await waitFor(
+                `the app id ${windowAppId} (is '${win.get_wm_class()}')`,
+                () => win.get_wm_class() === windowAppId,
             );
             const monitor = global.display.get_monitor_geometry(win.get_monitor());
             await waitFor(`a fullscreen window (monitor ${describe(monitor)})`, () => {
@@ -382,9 +389,9 @@ const tests: Array<[string, () => Promise<void>]> = [
                 );
             });
             assert(hasBackdrop(win), 'no black backdrop below the web app');
-            await closeAll(WEB_APP);
+            await closeAll(appId);
         },
-    ],
+    ]),
     [
         'a window that can’t be maximized is centered',
         async () => {

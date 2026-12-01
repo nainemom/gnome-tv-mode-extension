@@ -322,7 +322,7 @@ export class WindowShells {
         const shell = this._shells.get(win);
         if (!shell || win.minimized || win === this._grabbed) return false;
 
-        if (isWebAppId(win.get_wm_class())) {
+        if (isWebAppId(win.get_wm_class()) || isWebAppId(win.get_wm_class_instance())) {
             if (!win.is_fullscreen()) {
                 win.make_fullscreen();
                 this._fullscreened.add(win);
