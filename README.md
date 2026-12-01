@@ -40,6 +40,16 @@ Supports GNOME Shell 46, 47, 48, 49, 50 and 51.
 
 Install it from [extensions.gnome.org](https://extensions.gnome.org/) with the Extension Manager app or the browser add-on.
 
+### From a release
+
+Every change on `master` is published as a [release](https://github.com/nainemom/gnome-tv-mode-extension/releases). Download the `.shell-extension.zip` from the latest one, then:
+
+```sh
+gnome-extensions install --force tvmode@nainemom.github.io.shell-extension.zip
+```
+
+On Wayland, log out and back in to load the extension.
+
 ### From source
 
 You need Node.js 24 or newer, `glib-compile-schemas` and the `gnome-extensions` tool.
