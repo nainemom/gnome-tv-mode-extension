@@ -13,7 +13,6 @@ import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
 
 import {cssColor, iconColor, type Rgb, tileGradient} from '../lib/color.js';
 import {coverFrame} from '../lib/geometry.js';
-import {launchApp} from './apps.js';
 import {ALL_MOUSE_BUTTONS, verticalBox} from './compat.js';
 import {createRoundedCorners} from './roundedCorners.js';
 import {SignalTracker} from './signals.js';
@@ -343,7 +342,7 @@ export class TvTile extends St.Button {
         } else {
             // Leave home for the app's black shell before the app shows up.
             this.onLaunch?.();
-            void launchApp(this.app);
+            this.app.activate();
         }
     }
 

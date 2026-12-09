@@ -22,8 +22,6 @@ const SCHEMA = 'org.gnome.shell.extensions.tvmode';
 const TEST_APP = 'tvmode.test.App';
 const FIXED_APP = 'tvmode.test.Fixed';
 const X11_APP = 'tvmode.test.X11';
-const WEB_APP = 'tvmode.test.WebApp';
-const SITE_APP = 'tvmode.test.SiteApp';
 const PREFS_APP = 'org.gnome.Shell.Extensions';
 const BUTTON_LAYOUT = 'appmenu:minimize,close'; // set by in-container.sh
 /** ExtensionState.ENABLED, called ACTIVE since GNOME 48. */
@@ -180,6 +178,14 @@ function hasBackdrop(win: Meta.Window): boolean {
     return below !== undefined && hasClass(below, 'tvmode-window-shell');
 }
 
+async function waitForFullscreen(win: Meta.Window): Promise<void> {
+    const monitor = global.display.get_monitor_geometry(win.get_monitor());
+    await waitFor(`a fullscreen window (monitor ${describe(monitor)})`, () => {
+        const frame = win.get_frame_rect();
+        return win.is_fullscreen() && frame.width === monitor.width && frame.height === monitor.height;
+    });
+}
+
 async function closeAll(appId: string): Promise<void> {
     for (const win of windowsOf(appId)) win.delete(global.get_current_time());
     await waitFor(`${appId} to close`, () => windowsOf(appId).length === 0);
@@ -228,7 +234,8 @@ const tests: Array<[string, () => Promise<void>]> = [
         async () => {
             await waitFor('TV mode to be on', tvModeIsOn);
             assert(Object.hasOwn(Main.overview, 'show'), 'the overview is not blocked');
-            assert(wmPrefs.get_string('button-layout') === ':', 'window buttons are not hidden');
+            const layout = wmPrefs.get_string('button-layout');
+            assert(layout === BUTTON_LAYOUT, `window buttons changed: '${layout}'`);
             assert(!Main.overview.visible, 'the overview is showing');
             // The login intro fades out a second after startup.
             await waitFor(
@@ -251,20 +258,31 @@ const tests: Array<[string, () => Promise<void>]> = [
         },
     ],
     [
-        'Enter on a tile opens the app maximized, on a black backdrop',
+        'Enter on a tile opens the app fullscreen, on a black backdrop',
         async () => {
             const appTile = await waitFor('the test app tile', () => tile('TV Test App'));
             appTile.grab_key_focus();
             await press(Clutter.KEY_Return);
 
             const win = await shownWindow(TEST_APP);
-            const area = win.get_work_area_current_monitor();
-            await waitFor(`maximized window (work area ${describe(area)})`, () => {
-                const frame = win.get_frame_rect();
-                return frame.width === area.width && frame.height === area.height;
-            });
+            await waitForFullscreen(win);
             assert(hasBackdrop(win), 'no black backdrop below the window');
+            const layout = wmPrefs.get_string('button-layout');
+            assert(layout === BUTTON_LAYOUT, `window buttons changed: '${layout}'`);
             await waitFor('the top bar to hide', () => !Main.layoutManager.panelBox.visible);
+        },
+    ],
+    [
+        'a window the user takes out of fullscreen stays that way',
+        async () => {
+            const [win] = windowsOf(TEST_APP);
+            assert(win !== undefined, 'test app is not open');
+            win.unmake_fullscreen();
+            await waitFor('the window to leave fullscreen', () => !win.is_fullscreen());
+            await sleep(1000);
+            assert(!win.is_fullscreen(), 'TV mode made the window fullscreen again');
+            win.make_fullscreen();
+            await waitForFullscreen(win);
         },
     ],
     [
@@ -343,7 +361,7 @@ const tests: Array<[string, () => Promise<void>]> = [
         },
     ],
     [
-        'the title bar GNOME draws for an X11 app is removed',
+        'an X11 app opens fullscreen and keeps its GNOME-drawn title bar',
         async () => {
             const app = Shell.AppSystem.get_default().lookup_app(`${X11_APP}.desktop`);
             assert(app !== null, 'X11 test app not installed');
@@ -353,61 +371,24 @@ const tests: Array<[string, () => Promise<void>]> = [
                 win.get_client_type() === Meta.WindowClientType.X11,
                 'the X11 test app is not running on X11',
             );
-            await waitFor('the title bar to go', () => !win.decorated);
-            // ...and to stay gone once the window is maximized and settled.
-            const area = win.get_work_area_current_monitor();
-            await waitFor('the window to be maximized', () => {
-                const frame = win.get_frame_rect();
-                return frame.width === area.width && frame.height === area.height;
-            });
-            await sleep(1000);
-            assert(!win.decorated, 'the title bar came back');
+            await waitForFullscreen(win);
+            assert(win.decorated, 'TV mode took the title bar away');
             await closeAll(X11_APP);
         },
     ],
-    ...(
-        [
-            ['a browser web app (PWA)', WEB_APP, 'chrome-agimnkijcaahngcdmfeangaknmldooml-Default'],
-            ['a site opened as an app (--app=URL)', SITE_APP, 'brave-google.com__-Default'],
-        ] as const
-    ).map(([kind, appId, windowAppId]): [string, () => Promise<void>] => [
-        `${kind} goes fullscreen, its title bar with it`,
-        async () => {
-            const app = Shell.AppSystem.get_default().lookup_app(`${appId}.desktop`);
-            assert(app !== null, `${appId} test app not installed`);
-            app.activate();
-            const win = await shownWindow(appId);
-            await waitFor(
-                `the app id ${windowAppId} (is '${win.get_wm_class()}')`,
-                () => win.get_wm_class() === windowAppId,
-            );
-            const monitor = global.display.get_monitor_geometry(win.get_monitor());
-            await waitFor(`a fullscreen window (monitor ${describe(monitor)})`, () => {
-                const frame = win.get_frame_rect();
-                return (
-                    win.is_fullscreen() && frame.width === monitor.width && frame.height === monitor.height
-                );
-            });
-            assert(hasBackdrop(win), 'no black backdrop below the web app');
-            await closeAll(appId);
-        },
-    ]),
     [
-        'a window that can’t be maximized is centered',
+        'a window that can’t be resized keeps its size',
         async () => {
             const app = Shell.AppSystem.get_default().lookup_app(`${FIXED_APP}.desktop`);
             assert(app !== null, 'fixed-size test app not installed');
             app.activate();
             const win = await shownWindow(FIXED_APP);
-            await waitFor('the window to be centered', () => {
-                const area = win.get_work_area_current_monitor();
-                const frame = win.get_frame_rect();
-                return (
-                    frame.width < area.width &&
-                    Math.abs(frame.x - (area.x + (area.width - frame.width) / 2)) <= 1 &&
-                    Math.abs(frame.y - (area.y + (area.height - frame.height) / 2)) <= 1
-                );
-            });
+            await sleep(1000);
+            const area = win.get_work_area_current_monitor();
+            const frame = win.get_frame_rect();
+            assert(!win.is_fullscreen(), 'the fixed-size window is fullscreen');
+            assert(frame.width < area.width && frame.height < area.height, `window is ${describe(frame)}`);
+            assert(hasBackdrop(win), 'no black backdrop below the window');
             await closeAll(FIXED_APP);
         },
     ],
@@ -485,13 +466,15 @@ const tests: Array<[string, () => Promise<void>]> = [
             const win = await shownWindow(TEST_APP);
             quickToggle().checked = false;
             await waitFor('TV mode to turn off', () => !tvModeIsOn());
+            // TV mode made it fullscreen, so it gives the window its size back
+            // (and GNOME shows the top bar again once no window is fullscreen).
+            await waitFor('the window to leave fullscreen', () => {
+                const frame = win.get_frame_rect();
+                return !win.is_fullscreen() && frame.width < win.get_work_area_current_monitor().width;
+            });
+            await waitFor('the top bar to show', () => Main.layoutManager.panelBox.visible);
             assertShellRestored();
             assert(!tvSettings().get_boolean('active'), 'TV mode is still saved as on');
-            // TV mode maximized it, so it gives the window its size back.
-            await waitFor('the window to be unmaximized', () => {
-                const frame = win.get_frame_rect();
-                return frame.width < win.get_work_area_current_monitor().width;
-            });
             await closeAll(TEST_APP);
         },
     ],

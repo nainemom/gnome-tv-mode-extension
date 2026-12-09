@@ -148,40 +148,16 @@ export class WindowAnimationBlocker {
 }
 
 /**
- * No minimize/maximize/close buttons in app title bars while TV mode is on.
- * GTK3, GTK4 and libadwaita headerbars (client-side decorations) follow
- * GNOME's button-layout setting live, so it is set to ':' (no buttons on
- * either side). Title bars Mutter draws itself (X11 apps) are removed
- * altogether by WindowShells.
- *
- * The original layout is saved in the extension's settings rather than in
- * memory, so it is put back even if the shell crashed while TV mode was on.
+ * Older versions hid the window buttons by setting GNOME's button-layout
+ * to ':' and saved the user's layout in the extension's settings. TV mode no longer touches it: put back a layout one of those
+ * versions left saved (TV mode was on during the update, or the shell
+ * crashed).
  */
-const WM_PREFS_SCHEMA = 'org.gnome.desktop.wm.preferences';
-const NO_BUTTONS_LAYOUT = ':';
-
-export class WindowButtonsHider {
-    private readonly _settings: Gio.Settings;
-    private readonly _wmPrefs = new Gio.Settings({schema_id: WM_PREFS_SCHEMA});
-
-    constructor(settings: Gio.Settings) {
-        this._settings = settings;
-    }
-
-    apply(): void {
-        // Already saved means the last session never restored it (crash):
-        // keep that one, the current value is our own ':'.
-        if (this._settings.get_strv('saved-button-layout').length === 0)
-            this._settings.set_strv('saved-button-layout', [this._wmPrefs.get_string('button-layout')]);
-        this._wmPrefs.set_string('button-layout', NO_BUTTONS_LAYOUT);
-    }
-
-    restore(): void {
-        const [saved] = this._settings.get_strv('saved-button-layout');
-        if (saved !== undefined) this._wmPrefs.set_string('button-layout', saved);
-        else this._wmPrefs.reset('button-layout');
-        this._settings.set_strv('saved-button-layout', []);
-    }
+export function restoreSavedButtonLayout(settings: Gio.Settings): void {
+    const [saved] = settings.get_strv('saved-button-layout');
+    if (saved === undefined) return;
+    new Gio.Settings({schema_id: 'org.gnome.desktop.wm.preferences'}).set_string('button-layout', saved);
+    settings.set_strv('saved-button-layout', []);
 }
 
 /**

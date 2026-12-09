@@ -18,8 +18,8 @@ import {
     KeybindingFreer,
     OverviewBlocker,
     PanelTweaks,
+    restoreSavedButtonLayout,
     WindowAnimationBlocker,
-    WindowButtonsHider,
 } from './tweaks.js';
 import {WindowShells} from './windowShells.js';
 
@@ -47,7 +47,6 @@ export class TvMode {
     private readonly _overview = new OverviewBlocker();
     private readonly _animations = new WindowAnimationBlocker();
     private readonly _cursor = new CursorHider();
-    private readonly _windowButtons: WindowButtonsHider;
     private readonly _keybindings: KeybindingFreer;
     /** Accelerator action -> handler. */
     private readonly _actions = new Map<number, () => void>();
@@ -62,7 +61,7 @@ export class TvMode {
 
     constructor(settings: Gio.Settings) {
         this._settings = settings;
-        this._windowButtons = new WindowButtonsHider(settings);
+        restoreSavedButtonLayout(settings);
         this._keybindings = new KeybindingFreer(settings);
     }
 
@@ -71,7 +70,6 @@ export class TvMode {
         this._overview.apply();
         this._animations.apply();
         this._cursor.apply();
-        this._windowButtons.apply();
         const shells = new WindowShells(() => this._queueSync());
         const home = new TvHome(this._settings, () => {
             shells.startLaunch();
@@ -200,7 +198,6 @@ export class TvMode {
         this._overview.restore();
         this._animations.restore();
         this._cursor.restore();
-        this._windowButtons.restore();
         running?.shells.destroy();
         for (const win of [...this._parked.keys()]) this._unpark(win);
     }

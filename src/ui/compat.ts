@@ -4,8 +4,6 @@
  * versions are described here.
  */
 import Clutter from 'gi://Clutter';
-import Gio from 'gi://Gio';
-import GioUnix from 'gi://GioUnix';
 import Meta from 'gi://Meta';
 import type St from 'gi://St';
 import {PACKAGE_VERSION} from 'resource:///org/gnome/shell/misc/config.js';
@@ -16,44 +14,6 @@ export const SHELL_MAJOR = Number.parseInt(PACKAGE_VERSION, 10);
 export function verticalBox(): Partial<St.BoxLayout.ConstructorProps> {
     return SHELL_MAJOR >= 48 ? {orientation: Clutter.Orientation.VERTICAL} : {vertical: true};
 }
-
-/** Meta.Window's maximize API before GNOME 49 (mutter 16 and older). */
-interface WindowBefore49 {
-    get_maximized(): Meta.MaximizeFlags;
-    maximize(directions: Meta.MaximizeFlags): void;
-    unmaximize(directions: Meta.MaximizeFlags): void;
-}
-
-const MAXIMIZE_TAKES_FLAGS = SHELL_MAJOR < 49;
-
-function before49(win: Meta.Window): WindowBefore49 {
-    return win as unknown as WindowBefore49;
-}
-
-/** Maximized both ways. */
-export function isMaximized(win: Meta.Window): boolean {
-    return MAXIMIZE_TAKES_FLAGS
-        ? before49(win).get_maximized() === Meta.MaximizeFlags.BOTH
-        : win.is_maximized();
-}
-
-export function maximize(win: Meta.Window): void {
-    if (MAXIMIZE_TAKES_FLAGS) before49(win).maximize(Meta.MaximizeFlags.BOTH);
-    else win.maximize();
-}
-
-export function unmaximize(win: Meta.Window): void {
-    if (MAXIMIZE_TAKES_FLAGS) before49(win).unmaximize(Meta.MaximizeFlags.BOTH);
-    else win.unmaximize();
-}
-
-/**
- * Gio.DesktopAppInfo moved to GioUnix (GLib 2.86); older GLib only has the
- * Gio one.
- */
-export const DesktopAppInfo: typeof GioUnix.DesktopAppInfo =
-    (GioUnix as Partial<typeof GioUnix>).DesktopAppInfo ??
-    (Gio as unknown as {DesktopAppInfo: typeof GioUnix.DesktopAppInfo}).DesktopAppInfo;
 
 /**
  * St.ButtonMask's values are ONE/TWO/THREE before GNOME 51 and
