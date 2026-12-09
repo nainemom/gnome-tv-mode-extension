@@ -13,10 +13,6 @@ ALLOWED = {
         "shexli calls every shell-version above 50 an implausible future "
         "release; GNOME 51 is out and tested (tests/integration/versions)."
     ),
-    ("EGO-C49-005", "ui/compat.js"): (
-        "set_pointer_visible() only runs when inhibit_cursor_visibility() "
-        "is missing (before GNOME 48)."
-    ),
 }
 
 

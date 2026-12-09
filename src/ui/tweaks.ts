@@ -4,12 +4,9 @@
  */
 import type Clutter from 'gi://Clutter';
 import Gio from 'gi://Gio';
-import GLib from 'gi://GLib';
-import type Meta from 'gi://Meta';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
 import {withoutAccelerators} from '../lib/accelerator.js';
-import {cursorTracker, setPointerHidden} from './compat.js';
 
 /**
  * Bigger top bar with the clock at the left end and no Activities
@@ -231,62 +228,5 @@ export class KeybindingFreer {
             }
         }
         this._settings.set_string('saved-keybindings', '');
-    }
-}
-
-/**
- * Hides the mouse pointer once it hasn't been used for a few seconds, and
- * shows it again as soon as it moves or a button is pressed. The pointer is
- * polled rather than followed through events: app windows' events don't
- * reach the stage on X11, and a hidden pointer may stop reporting moves.
- */
-const CURSOR_IDLE_MS = 5000;
-const CURSOR_POLL_MS = 250;
-
-export class CursorHider {
-    private _tracker: Meta.CursorTracker | null = null;
-    private _pollId = 0;
-    private _hidden = false;
-    private _last = '';
-    private _idleMs = 0;
-
-    apply(): void {
-        this._tracker = cursorTracker();
-        this._last = this._pointerState();
-        this._idleMs = 0;
-        this._pollId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, CURSOR_POLL_MS, () => {
-            this._poll();
-            return GLib.SOURCE_CONTINUE;
-        });
-    }
-
-    private _pointerState(): string {
-        const [x, y, mask] = global.get_pointer();
-        return `${x},${y},${mask}`;
-    }
-
-    private _poll(): void {
-        const state = this._pointerState();
-        if (state !== this._last) {
-            this._last = state;
-            this._idleMs = 0;
-            this._setHidden(false);
-            return;
-        }
-        this._idleMs += CURSOR_POLL_MS;
-        if (this._idleMs >= CURSOR_IDLE_MS) this._setHidden(true);
-    }
-
-    private _setHidden(hidden: boolean): void {
-        if (hidden === this._hidden || !this._tracker) return;
-        this._hidden = hidden;
-        setPointerHidden(this._tracker, hidden);
-    }
-
-    restore(): void {
-        if (this._pollId) GLib.source_remove(this._pollId);
-        this._pollId = 0;
-        this._setHidden(false);
-        this._tracker = null;
     }
 }
