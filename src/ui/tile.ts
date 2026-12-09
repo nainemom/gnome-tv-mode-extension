@@ -305,10 +305,15 @@ export class TvTile extends St.Button {
         const repeated = (event.get_flags() & Clutter.EventFlags.FLAG_REPEATED) !== 0;
         if (!repeated && !this._holdId) {
             this._holdId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, MENU_HOLD_TIME, () => {
-                this._holdId = 0;
-                // Don't focus a menu item yet: the held key would repeat
-                // into it. The menu focuses its first item on release.
-                this.popupMenu(false);
+                // A busy shell can run this before a release that is already
+                // waiting (a tap, not a hold): let pending events go first.
+                this._holdId = GLib.idle_add(GLib.PRIORITY_LOW, () => {
+                    this._holdId = 0;
+                    // Don't focus a menu item yet: the held key would repeat
+                    // into it. The menu focuses its first item on release.
+                    this.popupMenu(false);
+                    return GLib.SOURCE_REMOVE;
+                });
                 return GLib.SOURCE_REMOVE;
             });
         }
