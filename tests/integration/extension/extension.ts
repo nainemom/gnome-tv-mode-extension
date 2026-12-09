@@ -108,7 +108,7 @@ function windowActor(win: Meta.Window): Meta.WindowActor | null {
     return actor instanceof Meta.WindowActor ? actor : null;
 }
 
-function describe(rect: Mtk.Rectangle): string {
+function describe(rect: Pick<Mtk.Rectangle, 'x' | 'y' | 'width' | 'height'>): string {
     return `${rect.width}x${rect.height}+${rect.x}+${rect.y}`;
 }
 
@@ -184,6 +184,43 @@ async function waitForFullscreen(win: Meta.Window): Promise<void> {
         const frame = win.get_frame_rect();
         return win.is_fullscreen() && frame.width === monitor.width && frame.height === monitor.height;
     });
+}
+
+/** The Home menu, when it's open. */
+function homeMenu(): St.Widget | null {
+    return (
+        descendants(Main.uiGroup).find((a): a is St.Widget => hasClass(a, 'tvmode-home-menu') && a.mapped) ??
+        null
+    );
+}
+
+/** Presses Home and returns the labels of the Home menu that opens. */
+async function openHomeMenu(): Promise<string[]> {
+    await press(Clutter.KEY_HomePage);
+    const menu = await waitFor('the Home menu to open', homeMenu);
+    const items = descendants(menu).filter(
+        a => hasClass(a, 'popup-menu-item') && !hasClass(a, 'popup-separator-menu-item'),
+    );
+    const labels = items.map(a => labelText(a).filter(Boolean).join(' '));
+    const withoutIcon = items.filter(
+        a => !descendants(a).some(c => c instanceof St.Icon && c.gicon !== null),
+    );
+    assert(withoutIcon.length === 0, `items without an icon: ${JSON.stringify(withoutIcon.map(labelText))}`);
+    return labels;
+}
+
+/** Opens the Home menu and picks `label` with the keyboard. */
+async function pickFromHomeMenu(label: string): Promise<void> {
+    const labels = await openHomeMenu();
+    assert(labels.includes(label), `no ${label} in the Home menu: ${JSON.stringify(labels)}`);
+    const menu = homeMenu();
+    const item = menu
+        ? descendants(menu).find(a => hasClass(a, 'popup-menu-item') && labelText(a).includes(label))
+        : undefined;
+    assert(item !== undefined, `${label} item not found`);
+    item.grab_key_focus();
+    await press(Clutter.KEY_Return);
+    await waitFor('the Home menu to close', () => homeMenu() === null);
 }
 
 async function closeAll(appId: string): Promise<void> {
@@ -264,7 +301,17 @@ const tests: Array<[string, () => Promise<void>]> = [
             appTile.grab_key_focus();
             await press(Clutter.KEY_Return);
 
-            const win = await shownWindow(TEST_APP);
+            const win = await shownWindow(TEST_APP).catch((e: unknown) => {
+                // Why it didn't start: where the keys went, and what is open.
+                const focus = global.stage.key_focus;
+                const windows = global.display
+                    .get_tab_list(Meta.TabList.NORMAL_ALL, null)
+                    .map(w => w.get_wm_class());
+                throw new Error(
+                    `${String(e)}; key focus on ${focus ? JSON.stringify(labelText(focus)) : 'nothing'}` +
+                        ` (${focus?.constructor.name}), windows ${JSON.stringify(windows)}`,
+                );
+            });
             await waitForFullscreen(win);
             assert(hasBackdrop(win), 'no black backdrop below the window');
             const layout = wmPrefs.get_string('button-layout');
@@ -286,11 +333,47 @@ const tests: Array<[string, () => Promise<void>]> = [
         },
     ],
     [
-        'Hide shortcut (remote Home button) minimizes the app and shows home',
+        'Home in an app opens a centered menu: Home Screen, Close, Cancel; Home again closes it',
+        async () => {
+            const labels = await openHomeMenu();
+            assert(
+                JSON.stringify(labels) === JSON.stringify(['Home Screen', 'Close', 'Cancel']),
+                `menu items: ${JSON.stringify(labels)}`,
+            );
+            const menu = homeMenu();
+            assert(menu !== null, 'the Home menu is gone');
+            // Once it has finished opening.
+            await sleep(500);
+            const monitor = Main.layoutManager.primaryMonitor;
+            assert(monitor !== null, 'no primary monitor');
+            const [x, y] = menu.get_transformed_position();
+            const [width, height] = menu.get_transformed_size();
+            const offX = Math.abs(x + width / 2 - (monitor.x + monitor.width / 2));
+            const offY = Math.abs(y + height / 2 - (monitor.y + monitor.height / 2));
+            assert(
+                offX <= 16 && offY <= 16,
+                `menu at ${describe({x, y, width, height})}, monitor ${describe(monitor)}`,
+            );
+            await press(Clutter.KEY_HomePage);
+            await waitFor('the Home menu to close', () => homeMenu() === null);
+        },
+    ],
+    [
+        'Cancel in the Home menu just closes it',
         async () => {
             const [win] = windowsOf(TEST_APP);
             assert(win !== undefined, 'test app is not open');
-            await press(Clutter.KEY_HomePage);
+            await pickFromHomeMenu('Cancel');
+            await sleep(500);
+            assert(!win.minimized && windowsOf(TEST_APP).length === 1, 'Cancel did something to the app');
+        },
+    ],
+    [
+        'Home Screen in the Home menu minimizes the app and shows home',
+        async () => {
+            const [win] = windowsOf(TEST_APP);
+            assert(win !== undefined, 'test app is not open');
+            await pickFromHomeMenu('Home Screen');
             await waitFor('the window to minimize', () => win.minimized);
             await waitFor('the top bar to show', () => Main.layoutManager.panelBox.visible);
             await waitFor('keyboard focus on the window tile', () => {
@@ -331,7 +414,7 @@ const tests: Array<[string, () => Promise<void>]> = [
         async () => {
             const [win] = windowsOf(TEST_APP);
             assert(win !== undefined, 'test app is not open');
-            await press(Clutter.KEY_HomePage);
+            await pickFromHomeMenu('Home Screen');
             await waitFor('the window to minimize', () => win.minimized);
             await waitFor('keyboard focus on the window tile', () => {
                 const focus = global.stage.key_focus;
@@ -354,9 +437,38 @@ const tests: Array<[string, () => Promise<void>]> = [
         },
     ],
     [
-        'closing the app puts the keyboard back on home',
+        'Close in the Home menu closes the app and puts the keyboard back on home',
         async () => {
-            await closeAll(TEST_APP);
+            await pickFromHomeMenu('Close');
+            await waitFor(`${TEST_APP} to close`, () => windowsOf(TEST_APP).length === 0);
+            await waitFor('keyboard focus back on home', focusIsOnHome);
+        },
+    ],
+    [
+        'Home on the home screen opens the session menu; Close All Apps closes every app',
+        async () => {
+            const app = Shell.AppSystem.get_default().lookup_app(`${TEST_APP}.desktop`);
+            assert(app !== null, 'test app not installed');
+            app.activate();
+            await shownWindow(TEST_APP);
+            await pickFromHomeMenu('Home Screen');
+            await waitFor('keyboard focus on home', focusIsOnHome);
+
+            // The session actions GNOME allows here (in this order), then
+            // Close All Apps and Cancel.
+            const session = ['Lock', 'Log Out…', 'Restart…', 'Power Off…'];
+            const labels = await openHomeMenu();
+            const shown = labels.slice(0, -2).map(label => session.indexOf(label));
+            assert(
+                JSON.stringify(labels.slice(-2)) === JSON.stringify(['Close All Apps', 'Cancel']) &&
+                    shown.every((index, i) => index >= 0 && index > (shown[i - 1] ?? -1)),
+                `menu items: ${JSON.stringify(labels)}`,
+            );
+            await press(Clutter.KEY_Escape);
+            await waitFor('the Home menu to close', () => homeMenu() === null);
+
+            await pickFromHomeMenu('Close All Apps');
+            await waitFor(`${TEST_APP} to close`, () => windowsOf(TEST_APP).length === 0);
             await waitFor('keyboard focus back on home', focusIsOnHome);
         },
     ],
@@ -418,7 +530,7 @@ const tests: Array<[string, () => Promise<void>]> = [
         async () => {
             const [win] = windowsOf(PREFS_APP);
             assert(win !== undefined, 'the prefs window is not open');
-            await press(Clutter.KEY_HomePage);
+            await pickFromHomeMenu('Home Screen');
             // Mutter won't minimize a dialog: TV mode hides it instead.
             await waitFor('the prefs window to hide', () => windowActor(win)?.visible === false);
             await waitFor('the top bar to show', () => Main.layoutManager.panelBox.visible);
@@ -436,7 +548,7 @@ const tests: Array<[string, () => Promise<void>]> = [
             await press(Clutter.KEY_Return);
             const other = await shownWindow(TEST_APP);
             await waitFor('the test app to have the focus', () => global.display.focus_window === other);
-            await press(Clutter.KEY_HomePage);
+            await pickFromHomeMenu('Home Screen');
             await waitFor('the test app to minimize', () => other.minimized);
             await sleep(500);
             assert(windowActor(win)?.visible === false, 'the hidden prefs window came back');

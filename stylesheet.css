@@ -181,3 +181,21 @@
 .tvmode-window-shell {
   background-color: #000000;
 }
+
+/* The Home button's menu: GNOME's own menu style, a little larger (it's
+   read from the couch), without the arrow. */
+.tvmode-home-menu {
+  -arrow-base: 0;
+  -arrow-rise: 0;
+  -boxpointer-gap: 0;
+  min-width: 320px;
+}
+
+.tvmode-home-menu .popup-menu-item {
+  font-size: 13pt;
+  padding: 10px 20px;
+}
+
+.tvmode-home-menu .popup-menu-icon {
+  icon-size: 20px;
+}

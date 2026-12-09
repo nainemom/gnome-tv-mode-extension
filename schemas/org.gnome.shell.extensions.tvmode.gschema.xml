@@ -13,8 +13,8 @@
     </key>
     <key name="shortcut-home" type="as">
       <default><![CDATA[['XF86HomePage']]]></default>
-      <summary>Hide app</summary>
-      <description>Hides (minimizes) the open apps and shows the home screen. Pressed on the home screen with no app open, locks the screen. The default is a remote's Home button.</description>
+      <summary>Home menu</summary>
+      <description>Opens the Home menu. In an app: Home Screen (hides the app and shows home) and Close. On the home screen: Lock, Log Out, Restart, Power Off and Close All Apps. The default is a remote's Home button.</description>
     </key>
     <key name="hidden-apps" type="as">
       <default>[]</default>

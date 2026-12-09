@@ -27,7 +27,8 @@ Supports GNOME Shell 46, 47, 48, 49, 50 and 51.
     - every other app grouped into rows: Games, Media, Internet, and Productivity & Tools (apps without a matching category go in the last row).
     - Hide apps you don't want to see. They move to a Hidden row at the bottom, where you can unhide them.
 - **Apps open full screen.** Every window opens fullscreen on a black backdrop; one that can't be fullscreen opens however it likes, as in plain GNOME. After that it's yours: leave fullscreen or resize it and it stays that way. Title bars and window buttons are left as the app and GNOME draw them.
-- **Super key or remote Home button** hides the open apps and shows the home screen. Pressing Home again on the home screen locks the screen (Super doesn't). The Home button key can be changed in the extension's settings; Super always works.
+- **Remote Home button** opens the Home menu. In an app: **Home Screen** (hides the app and shows home) and **Close**. On the home screen: **Lock**, **Log Out**, **Restart**, **Power Off** (each only when GNOME allows it, and asking first like GNOME's own menu) and **Close All Apps**. Press Home or Back again to close the menu. The key can be changed in the extension's settings.
+- **Super key** hides the open apps and shows the home screen right away.
 - **Nothing in the way.** No overview, no Activities button, no hot corner, no Super key and no workspace gestures. There is only home and the app in front. The top bar is bigger, has the clock on the left, and is hidden while an app is on screen.
 - **Arrow-key navigation** on the home screen, so a remote's D-pad or a keyboard is all you need.
 - **Intro screen** with a TV logo and your own text, shown while GNOME starts.
@@ -73,10 +74,10 @@ Open the settings from the Extensions app, or run:
 gnome-extensions prefs tvmode@nainemom.github.io
 ```
 
-| Setting    | Default                      | What it does                                              |
-| ---------- | ---------------------------- | --------------------------------------------------------- |
-| Intro text | `TV Mode`                    | Text under the TV logo on the intro screen                |
-| Hide app   | `XF86HomePage` (remote Home) | Hides the open apps and shows home, besides the Super key |
+| Setting    | Default                      | What it does                               |
+| ---------- | ---------------------------- | ------------------------------------------ |
+| Intro text | `TV Mode`                    | Text under the TV logo on the intro screen |
+| Home menu  | `XF86HomePage` (remote Home) | Opens the Home menu (see above)            |
 
 ## Development
 

@@ -7,10 +7,13 @@ import type Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import Meta from 'gi://Meta';
 import Shell from 'gi://Shell';
+import {gettext as _} from 'resource:///org/gnome/shell/extensions/extension.js';
+import * as SystemActions from 'resource:///org/gnome/shell/misc/systemActions.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
 import {isAppWindow} from './apps.js';
 import {TvHome} from './home.js';
+import {HomeMenu, type MenuEntry} from './homeMenu.js';
 import {TvIntro} from './intro.js';
 import {SignalTracker} from './signals.js';
 import {
@@ -39,6 +42,19 @@ type ActivatableWindow = {activate?: (time: number) => void};
 interface Running {
     readonly home: TvHome;
     readonly shells: WindowShells;
+    readonly menu: HomeMenu;
+}
+
+/** GNOME's session actions (the power menu's), which the types leave out. */
+interface SessionActions {
+    readonly canLockScreen: boolean;
+    readonly canLogout: boolean;
+    readonly canRestart: boolean;
+    readonly canPowerOff: boolean;
+    activateLockScreen(): void;
+    activateLogout(): void;
+    activateRestart(): void;
+    activatePowerOff(): void;
 }
 
 export class TvMode {
@@ -75,7 +91,7 @@ export class TvMode {
             shells.startLaunch();
             this._queueSync();
         });
-        this._running = {home, shells};
+        this._running = {home, shells, menu: new HomeMenu()};
 
         // Windows that were already open, then every new one.
         for (const actor of global.get_window_actors()) {
@@ -193,6 +209,7 @@ export class TvMode {
         this._ungrabShortcuts();
         this._keybindings.restore();
 
+        running?.menu.destroy();
         running?.home.destroy();
         this._panel.restore();
         this._overview.restore();
@@ -367,15 +384,72 @@ export class TvMode {
     }
 
     /**
-     * The Home shortcut: from an app, go home; already home with nothing
-     * in front (and nothing starting), lock the screen.
+     * The Home shortcut opens the Home menu (and closes it when it's open).
+     * In an app: Home Screen and Close. On home: the session actions GNOME allows
+     * (log out, restart and power off ask first, as in GNOME's own menu),
+     * and closing every open app.
      */
-    private _homeOrLock(): void {
+    private _toggleHomeMenu(): void {
         const running = this._running;
-        if (!running) return;
-        const atHome = this._visibleWindows().length === 0 && !running.shells.launching;
-        if (atHome && !this._intro) Main.screenShield?.lock(true);
-        else this._goHome();
+        if (!running || this._intro) return;
+        if (running.menu.isOpen) {
+            running.menu.close();
+            return;
+        }
+        const front = this._frontWindow();
+        const entries: MenuEntry[] = [];
+        if (front || running.shells.launching) {
+            entries.push({label: _('Home Screen'), icon: 'go-home-symbolic', activate: () => this._goHome()});
+            if (front)
+                entries.push({
+                    label: _('Close'),
+                    icon: 'window-close-symbolic',
+                    activate: () => front.delete(global.get_current_time()),
+                });
+        } else {
+            const actions = SystemActions.getDefault() as unknown as SessionActions;
+            if (actions.canLockScreen)
+                entries.push({
+                    label: _('Lock'),
+                    icon: 'system-lock-screen-symbolic',
+                    activate: () => actions.activateLockScreen(),
+                });
+            if (actions.canLogout)
+                entries.push({
+                    label: _('Log Out…'),
+                    icon: 'system-log-out-symbolic',
+                    activate: () => actions.activateLogout(),
+                });
+            if (actions.canRestart)
+                entries.push({
+                    label: _('Restart…'),
+                    icon: 'system-reboot-symbolic',
+                    activate: () => actions.activateRestart(),
+                });
+            if (actions.canPowerOff)
+                entries.push({
+                    label: _('Power Off…'),
+                    icon: 'system-shutdown-symbolic',
+                    activate: () => actions.activatePowerOff(),
+                });
+            const open = this._openWindows();
+            if (open.length > 0) {
+                if (entries.length > 0) entries.push(null);
+                entries.push({
+                    label: _('Close All Apps'),
+                    icon: 'edit-clear-all-symbolic',
+                    activate: () => {
+                        for (const win of open) win.delete(global.get_current_time());
+                    },
+                });
+            }
+        }
+        if (entries.length > 0) running.menu.open(entries);
+    }
+
+    /** Every app window on this workspace, hidden ones included. */
+    private _openWindows(): Meta.Window[] {
+        return global.workspace_manager.get_active_workspace().list_windows().filter(isAppWindow);
     }
 
     /** Back from home: bring back the most recently used window, if any. */
@@ -435,7 +509,7 @@ export class TvMode {
     private _grabShortcuts(): void {
         this._ungrabShortcuts();
         const shortcuts: Record<ShortcutKey, () => void> = {
-            'shortcut-home': () => this._homeOrLock(),
+            'shortcut-home': () => this._toggleHomeMenu(),
         };
         this._keybindings.apply(Object.keys(shortcuts).flatMap(key => this._settings.get_strv(key)));
         let pending: Array<readonly [string, () => void]> = [];
