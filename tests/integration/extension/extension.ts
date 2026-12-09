@@ -202,10 +202,14 @@ async function openHomeMenu(): Promise<string[]> {
         a => hasClass(a, 'popup-menu-item') && !hasClass(a, 'popup-separator-menu-item'),
     );
     const labels = items.map(a => labelText(a).filter(Boolean).join(' '));
-    const withoutIcon = items.filter(
-        a => !descendants(a).some(c => c instanceof St.Icon && c.gicon !== null),
+    // Every item has an icon but Cancel.
+    const withoutIcon = labels.filter(
+        (_label, i) => !descendants(items[i] ?? menu).some(c => c instanceof St.Icon && c.gicon !== null),
     );
-    assert(withoutIcon.length === 0, `items without an icon: ${JSON.stringify(withoutIcon.map(labelText))}`);
+    assert(
+        JSON.stringify(withoutIcon) === JSON.stringify(['Cancel']),
+        `items without an icon: ${JSON.stringify(withoutIcon)}`,
+    );
     return labels;
 }
 
