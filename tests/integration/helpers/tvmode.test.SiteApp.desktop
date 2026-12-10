@@ -1,7 +1,0 @@
-[Desktop Entry]
-Type=Application
-Name=TV Site App
-Comment=A window with the Wayland app id of a site opened as an app (brave --app=URL, e.g. from Web App Hub)
-Exec=gjs -m @HELPERS@/window.js --web-app=brave-google.com__-Default --site
-Icon=applications-internet
-NoDisplay=true

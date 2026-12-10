@@ -1,7 +1,0 @@
-[Desktop Entry]
-Type=Application
-Name=TV Web App
-Comment=A window with the Wayland app id of a Chrome-installed web app (PWA)
-Exec=gjs -m @HELPERS@/window.js --web-app=chrome-agimnkijcaahngcdmfeangaknmldooml-Default
-Icon=applications-internet
-NoDisplay=true

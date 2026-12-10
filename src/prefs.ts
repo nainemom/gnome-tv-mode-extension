@@ -23,8 +23,8 @@ interface Shortcut {
 const SHORTCUTS: readonly Shortcut[] = [
     {
         key: 'shortcut-home',
-        title: 'Hide app',
-        subtitle: 'Hide the open apps and show the home screen; on home, lock the screen',
+        title: 'Home menu',
+        subtitle: 'In an app: hide or close it. On home: lock, log out, restart, power off or close all apps',
     },
 ];
 

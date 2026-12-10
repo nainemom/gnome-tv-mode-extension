@@ -9,7 +9,7 @@ if command -v apt-get >/dev/null; then
         gnome-shell gnome-shell-common gjs dbus dbus-x11 xwayland \
         libgl1-mesa-dri mesa-vulkan-drivers libglib2.0-bin \
         gir1.2-gtk-4.0 gir1.2-adw-1 gsettings-desktop-schemas \
-        adwaita-icon-theme fonts-cantarell x11-utils
+        adwaita-icon-theme fonts-cantarell
     rm -rf /var/lib/apt/lists/*
 else
     if grep -q '^ID=.centos' /etc/os-release; then
@@ -20,6 +20,6 @@ else
         gnome-shell gjs dbus-daemon dbus-tools xorg-x11-server-Xwayland \
         mesa-dri-drivers mesa-vulkan-drivers glib2 \
         gtk4 libadwaita gsettings-desktop-schemas \
-        adwaita-icon-theme xprop
+        adwaita-icon-theme
     dnf clean all
 fi

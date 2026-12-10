@@ -13,8 +13,8 @@
     </key>
     <key name="shortcut-home" type="as">
       <default><![CDATA[['XF86HomePage']]]></default>
-      <summary>Hide app</summary>
-      <description>Hides (minimizes) the open apps and shows the home screen. Pressed on the home screen with no app open, locks the screen. The default is a remote's Home button.</description>
+      <summary>Home menu</summary>
+      <description>Opens the Home menu. In an app: Home Screen (hides the app and shows home) and Close. On the home screen: Lock, Log Out, Restart, Power Off and Close All Apps. The default is a remote's Home button.</description>
     </key>
     <key name="hidden-apps" type="as">
       <default>[]</default>
@@ -24,7 +24,7 @@
     <key name="saved-button-layout" type="as">
       <default>[]</default>
       <summary>Saved window button layout (internal)</summary>
-      <description>The org.gnome.desktop.wm.preferences button-layout value from before TV mode hid the window buttons, restored when TV mode stops. Empty when nothing is saved.</description>
+      <description>The org.gnome.desktop.wm.preferences button-layout value older versions saved before hiding the window buttons. TV mode no longer hides them: a value left here is restored once, then cleared.</description>
     </key>
     <key name="saved-keybindings" type="s">
       <default>''</default>

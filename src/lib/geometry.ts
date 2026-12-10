@@ -56,14 +56,6 @@ export function coverFrame(box: Rect, frame: Rect, buffer: Rect): Rect | null {
     };
 }
 
-/** Top-left corner that centers `frame` in `area` (never left of or above it). */
-export function centerIn(area: Rect, frame: Pick<Rect, 'width' | 'height'>): {x: number; y: number} {
-    return {
-        x: area.x + Math.max(0, Math.round((area.width - frame.width) / 2)),
-        y: area.y + Math.max(0, Math.round((area.height - frame.height) / 2)),
-    };
-}
-
 /** True when `frame` fills `area` exactly (a maximized window has settled). */
 export function fillsArea(area: Rect, frame: Rect): boolean {
     return frame.width === area.width && frame.height === area.height;

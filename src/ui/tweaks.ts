@@ -4,12 +4,9 @@
  */
 import type Clutter from 'gi://Clutter';
 import Gio from 'gi://Gio';
-import GLib from 'gi://GLib';
-import type Meta from 'gi://Meta';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
 import {withoutAccelerators} from '../lib/accelerator.js';
-import {cursorTracker, setPointerHidden} from './compat.js';
 
 /**
  * Bigger top bar with the clock at the left end and no Activities
@@ -148,40 +145,16 @@ export class WindowAnimationBlocker {
 }
 
 /**
- * No minimize/maximize/close buttons in app title bars while TV mode is on.
- * GTK3, GTK4 and libadwaita headerbars (client-side decorations) follow
- * GNOME's button-layout setting live, so it is set to ':' (no buttons on
- * either side). Title bars Mutter draws itself (X11 apps) are removed
- * altogether by WindowShells.
- *
- * The original layout is saved in the extension's settings rather than in
- * memory, so it is put back even if the shell crashed while TV mode was on.
+ * Older versions hid the window buttons by setting GNOME's button-layout
+ * to ':' and saved the user's layout in the extension's settings. TV mode no longer touches it: put back a layout one of those
+ * versions left saved (TV mode was on during the update, or the shell
+ * crashed).
  */
-const WM_PREFS_SCHEMA = 'org.gnome.desktop.wm.preferences';
-const NO_BUTTONS_LAYOUT = ':';
-
-export class WindowButtonsHider {
-    private readonly _settings: Gio.Settings;
-    private readonly _wmPrefs = new Gio.Settings({schema_id: WM_PREFS_SCHEMA});
-
-    constructor(settings: Gio.Settings) {
-        this._settings = settings;
-    }
-
-    apply(): void {
-        // Already saved means the last session never restored it (crash):
-        // keep that one, the current value is our own ':'.
-        if (this._settings.get_strv('saved-button-layout').length === 0)
-            this._settings.set_strv('saved-button-layout', [this._wmPrefs.get_string('button-layout')]);
-        this._wmPrefs.set_string('button-layout', NO_BUTTONS_LAYOUT);
-    }
-
-    restore(): void {
-        const [saved] = this._settings.get_strv('saved-button-layout');
-        if (saved !== undefined) this._wmPrefs.set_string('button-layout', saved);
-        else this._wmPrefs.reset('button-layout');
-        this._settings.set_strv('saved-button-layout', []);
-    }
+export function restoreSavedButtonLayout(settings: Gio.Settings): void {
+    const [saved] = settings.get_strv('saved-button-layout');
+    if (saved === undefined) return;
+    new Gio.Settings({schema_id: 'org.gnome.desktop.wm.preferences'}).set_string('button-layout', saved);
+    settings.set_strv('saved-button-layout', []);
 }
 
 /**
@@ -255,62 +228,5 @@ export class KeybindingFreer {
             }
         }
         this._settings.set_string('saved-keybindings', '');
-    }
-}
-
-/**
- * Hides the mouse pointer once it hasn't been used for a few seconds, and
- * shows it again as soon as it moves or a button is pressed. The pointer is
- * polled rather than followed through events: app windows' events don't
- * reach the stage on X11, and a hidden pointer may stop reporting moves.
- */
-const CURSOR_IDLE_MS = 5000;
-const CURSOR_POLL_MS = 250;
-
-export class CursorHider {
-    private _tracker: Meta.CursorTracker | null = null;
-    private _pollId = 0;
-    private _hidden = false;
-    private _last = '';
-    private _idleMs = 0;
-
-    apply(): void {
-        this._tracker = cursorTracker();
-        this._last = this._pointerState();
-        this._idleMs = 0;
-        this._pollId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, CURSOR_POLL_MS, () => {
-            this._poll();
-            return GLib.SOURCE_CONTINUE;
-        });
-    }
-
-    private _pointerState(): string {
-        const [x, y, mask] = global.get_pointer();
-        return `${x},${y},${mask}`;
-    }
-
-    private _poll(): void {
-        const state = this._pointerState();
-        if (state !== this._last) {
-            this._last = state;
-            this._idleMs = 0;
-            this._setHidden(false);
-            return;
-        }
-        this._idleMs += CURSOR_POLL_MS;
-        if (this._idleMs >= CURSOR_IDLE_MS) this._setHidden(true);
-    }
-
-    private _setHidden(hidden: boolean): void {
-        if (hidden === this._hidden || !this._tracker) return;
-        this._hidden = hidden;
-        setPointerHidden(this._tracker, hidden);
-    }
-
-    restore(): void {
-        if (this._pollId) GLib.source_remove(this._pollId);
-        this._pollId = 0;
-        this._setHidden(false);
-        this._tracker = null;
     }
 }

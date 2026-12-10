@@ -3,9 +3,9 @@
  * SPDX-License-Identifier: MIT
  *
  * TV Mode
- *  - Every app window is forced to its biggest size (maximized, or as big
- *    as it allows and centered) on its own black backdrop. The top bar
- *    is hidden while an app is on screen and comes back on home.
+ *  - Every app window opens fullscreen (or however it likes if it can't
+ *    be) on its own black backdrop; after that the user may change it. The top bar is hidden while an app is on screen
+ *    and comes back on home.
  *  - Home screen: rows of app tiles drawn on the desktop, right above the
  *    wallpaper and below all windows. You see it whenever no window covers
  *    it (all closed or minimized), just like desktop icons (ui/home.ts).

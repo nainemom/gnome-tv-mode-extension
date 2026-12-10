@@ -1,6 +1,6 @@
 import {describe, expect, it} from 'vitest';
 
-import {centerIn, clamp, coverFrame, fillsArea, scrollBy, scrollTarget} from '../../src/lib/geometry.js';
+import {clamp, coverFrame, fillsArea, scrollBy, scrollTarget} from '../../src/lib/geometry.js';
 
 describe('clamp', () => {
     it('keeps a value in range', () => {
@@ -62,18 +62,6 @@ describe('coverFrame', () => {
     it('is null for a window with no size yet', () => {
         const empty = {x: 0, y: 0, width: 0, height: 0};
         expect(coverFrame({x: 0, y: 0, width: 10, height: 10}, empty, empty)).toBeNull();
-    });
-});
-
-describe('centerIn', () => {
-    const area = {x: 100, y: 50, width: 1000, height: 600};
-
-    it('centers a small window', () => {
-        expect(centerIn(area, {width: 200, height: 200})).toEqual({x: 500, y: 250});
-    });
-
-    it('pins a window bigger than the area to its corner', () => {
-        expect(centerIn(area, {width: 2000, height: 700})).toEqual({x: 100, y: 50});
     });
 });
 
