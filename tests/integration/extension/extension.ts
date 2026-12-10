@@ -125,15 +125,26 @@ function virtualKeyboard(): Clutter.VirtualInputDevice {
     return keyboard;
 }
 
+/**
+ * Key events carry the times the test means, not the times they are sent:
+ * the test runs inside the shell, so a busy shell sends them late (a 30 ms
+ * tap would arrive as a long hold). A real keyboard's events carry the
+ * moment the key moved, however late the shell handles them.
+ */
+const KEY_STEP_US = 30_000;
+
 /** Presses the keys in order, then lets go in reverse (a shortcut). */
 async function press(...keyvals: number[]): Promise<void> {
     const device = virtualKeyboard();
+    let time = GLib.get_monotonic_time();
     for (const keyval of keyvals) {
-        device.notify_keyval(GLib.get_monotonic_time(), keyval, Clutter.KeyState.PRESSED);
+        device.notify_keyval(time, keyval, Clutter.KeyState.PRESSED);
+        time += KEY_STEP_US;
         await sleep(30);
     }
     for (const keyval of [...keyvals].reverse()) {
-        device.notify_keyval(GLib.get_monotonic_time(), keyval, Clutter.KeyState.RELEASED);
+        device.notify_keyval(time, keyval, Clutter.KeyState.RELEASED);
+        time += KEY_STEP_US;
         await sleep(30);
     }
 }
@@ -141,9 +152,10 @@ async function press(...keyvals: number[]): Promise<void> {
 /** Holds the key down for `ms`, then lets go. */
 async function hold(keyval: number, ms: number): Promise<void> {
     const device = virtualKeyboard();
-    device.notify_keyval(GLib.get_monotonic_time(), keyval, Clutter.KeyState.PRESSED);
+    const time = GLib.get_monotonic_time();
+    device.notify_keyval(time, keyval, Clutter.KeyState.PRESSED);
     await sleep(ms);
-    device.notify_keyval(GLib.get_monotonic_time(), keyval, Clutter.KeyState.RELEASED);
+    device.notify_keyval(time + ms * 1000, keyval, Clutter.KeyState.RELEASED);
     await sleep(30);
 }
 
@@ -424,8 +436,21 @@ const tests: Array<[string, () => Promise<void>]> = [
                 const focus = global.stage.key_focus;
                 return focusIsOnHome() && focus !== null && hasClass(focus, 'tvmode-window-tile');
             });
+            const windowTile = global.stage.key_focus;
             await hold(Clutter.KEY_Return, 800);
-            await waitFor('the menu to open', () => global.stage.get_grab_actor());
+            await waitFor('the menu to open', () => global.stage.get_grab_actor()).catch((e: unknown) => {
+                // Where the keys went.
+                const focus = global.stage.key_focus;
+                const state = {
+                    focusWindow: global.display.focus_window?.get_wm_class() ?? null,
+                    keyFocus: focus ? `${focus.constructor.name} ${JSON.stringify(labelText(focus))}` : null,
+                    stillOnTile: focus === windowTile,
+                    minimized: win.minimized,
+                    holdPending: (windowTile as unknown as {_holdId?: number} | null)?._holdId ?? null,
+                    actionMode: Main.actionMode,
+                };
+                throw new Error(`${String(e)}; ${JSON.stringify(state)}`);
+            });
             const items = descendants(Main.uiGroup)
                 .filter(a => hasClass(a, 'popup-menu-item') && a.mapped)
                 .map(a => labelText(a).filter(Boolean).join(' '));

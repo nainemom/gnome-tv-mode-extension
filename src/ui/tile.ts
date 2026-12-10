@@ -145,6 +145,8 @@ export class TvTile extends St.Button {
     private _menu: PopupMenu.PopupMenu | null = null;
     private _menuManager: PopupMenu.PopupMenuManager | null = null;
     private _holdId = 0;
+    /** When Enter/Space went down (event time, ms). */
+    private _pressTime = 0;
     private _focusOnRelease = false;
     private readonly _windowSignals = new SignalTracker();
 
@@ -299,25 +301,30 @@ export class TvTile extends St.Button {
         return card;
     }
 
-    /** Enter/Space: a tap activates on release, holding opens the menu. */
+    /**
+     * Enter/Space: a tap activates on release, holding opens the menu.
+     * Tap or hold is told by the key events' own times: a busy shell can
+     * run the hold timer before a release that is already waiting.
+     */
     private _onKeyPress(event: Clutter.Event): boolean {
         if (!ACTIVATE_KEYS.includes(event.get_key_symbol())) return Clutter.EVENT_PROPAGATE;
         const repeated = (event.get_flags() & Clutter.EventFlags.FLAG_REPEATED) !== 0;
         if (!repeated && !this._holdId) {
+            this._pressTime = event.get_time();
             this._holdId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, MENU_HOLD_TIME, () => {
-                // A busy shell can run this before a release that is already
-                // waiting (a tap, not a hold): let pending events go first.
-                this._holdId = GLib.idle_add(GLib.PRIORITY_LOW, () => {
-                    this._holdId = 0;
-                    // Don't focus a menu item yet: the held key would repeat
-                    // into it. The menu focuses its first item on release.
-                    this.popupMenu(false);
-                    return GLib.SOURCE_REMOVE;
-                });
+                this._holdId = 0;
+                // Don't focus a menu item yet: the held key would repeat
+                // into it. The menu focuses its first item on release.
+                this.popupMenu(false);
                 return GLib.SOURCE_REMOVE;
             });
         }
         return Clutter.EVENT_STOP;
+    }
+
+    /** True when the key went up before a hold (by the events' times). */
+    private _wasTap(release: Clutter.Event): boolean {
+        return release.get_time() - this._pressTime < MENU_HOLD_TIME;
     }
 
     private _onKeyRelease(event: Clutter.Event): boolean {
@@ -387,8 +394,18 @@ export class TvTile extends St.Button {
             this._menuManager.addMenu(menu);
             Main.uiGroup.add_child(menu.actor);
             // Opened by holding Enter: focus the first item once it's let go.
+            // A release that came too soon for a hold was a tap after all
+            // (the hold timer ran late): close the menu and activate.
             menu.actor.connect('key-release-event', (_a, event) => {
-                if (this._focusOnRelease && ACTIVATE_KEYS.includes(event.get_key_symbol())) this._focusMenu();
+                if (!this._focusOnRelease || !ACTIVATE_KEYS.includes(event.get_key_symbol()))
+                    return Clutter.EVENT_PROPAGATE;
+                if (this._wasTap(event)) {
+                    this._focusOnRelease = false;
+                    this._menu?.close(BoxPointer.PopupAnimation.NONE);
+                    this.vfunc_clicked(Clutter.BUTTON_PRIMARY);
+                    return Clutter.EVENT_STOP;
+                }
+                this._focusMenu();
                 return Clutter.EVENT_PROPAGATE;
             });
             this._menu = menu;
